@@ -1,12 +1,3 @@
-query GetSubscription($id: uuid!) {
-  SubscriptionByPk(id: $id) {
-    ...SubscriptionFields
-    items {
-      ...SubscriptionItemFields
-    }
-  }
-}
-
 query ListSubscriptions(
   $where: SubscriptionBoolExp
   $limit: Int
@@ -24,105 +15,9 @@ query GetSubscriptionUrl($subscriptionId: uuid!, $returnUrl: String) {
   }
 }
 
-query CalculateSubscriptionPrice($input: CalculateSubscriptionPriceInput!) {
-  calculateSubscriptionPrice(input: $input) {
-    sum
-    items {
-      id
-      price
-    }
-  }
-}
-
-mutation CreateSubscription($object: SubscriptionInsertInput!) {
-  insertSubscriptionOne(object: $object) {
-    ...SubscriptionFields
-  }
-}
-
 query GetSubscriptionItem($id: uuid!) {
   subscriptionItemByPk(id: $id) {
     ...SubscriptionItemDetail
-  }
-}
-
-query ListSubscriptionItems(
-  $where: SubscriptionItemBoolExp
-  $limit: Int
-  $offset: Int
-  $orderBy: [SubscriptionItemOrderBy!]
-) {
-  subscriptionItem(
-    where: $where
-    limit: $limit
-    offset: $offset
-    orderBy: $orderBy
-  ) {
-    ...SubscriptionItemFields
-  }
-}
-
-# `"now()"` is evaluated by Postgres, so "active" means active on the server's
-# clock rather than on the caller's. The caller's own filter is closed last.
-query FindActiveSubscriptionItem($and: [SubscriptionItemBoolExp!]!) {
-  subscriptionItem(
-    where: {
-      _and: [
-        { startsAt: { _lt: "now()" } }
-        { _or: [{ endsAt: { _isNull: true } }, { endsAt: { _gt: "now()" } }] }
-        { _and: $and }
-      ]
-    }
-    orderBy: { startsAt: DESC }
-    limit: 1
-  ) {
-    ...SubscriptionItemDetail
-    pauses(where: { startsAt: { _gt: "now()" } }, orderBy: { startsAt: ASC }) {
-      ...SubscriptionItemPauseFields
-    }
-  }
-}
-
-query FindScheduledSubscriptionItem($and: [SubscriptionItemBoolExp!]!) {
-  subscriptionItem(
-    where: {
-      _and: [
-        { startsAt: { _gt: "now()" } }
-        { _or: [{ endsAt: { _isNull: true } }, { endsAt: { _gt: "now()" } }] }
-        { _and: $and }
-      ]
-    }
-    orderBy: { startsAt: ASC }
-    limit: 1
-  ) {
-    ...SubscriptionItemDetail
-    pauses(where: { startsAt: { _gt: "now()" } }, orderBy: { startsAt: ASC }) {
-      ...SubscriptionItemPauseFields
-    }
-  }
-}
-
-mutation InsertSubscriptionItem($object: SubscriptionItemInsertInput!) {
-  insertSubscriptionItemOne(object: $object) {
-    ...SubscriptionItemDetail
-  }
-}
-
-mutation SetSubscriptionItemEndsAt($id: uuid!, $endsAt: timestamptz) {
-  updateSubscriptionItemByPk(pkColumns: { id: $id }, _set: { endsAt: $endsAt }) {
-    ...SubscriptionItemDetail
-  }
-}
-
-# Ending an item is an UPDATE of `endsAt`, never a DELETE. The default is the
-# literal `"now()"`, evaluated by Postgres — the caller's clock never decides
-# when a subscription stopped.
-mutation EndSubscriptionItems(
-  $where: SubscriptionItemBoolExp!
-  $endsAt: timestamptz = "now()"
-) {
-  updateSubscriptionItem(where: $where, _set: { endsAt: $endsAt }) {
-    affectedRows
   }
 }
 

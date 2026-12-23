@@ -1,9 +1,3 @@
-query GetOrder($id: uuid!) {
-  orderByPk(id: $id) {
-    ...OrderDetail
-  }
-}
-
 query ListOrders(
   $where: OrderBoolExp
   $limit: Int
@@ -30,19 +24,6 @@ query FindOrderByIdOrMerchantId($ids: [uuid!]!, $merchantId: String!) {
     limit: 1
   ) {
     ...OrderDetail
-  }
-}
-
-query GetOrderPaywallUrl($orderId: uuid!, $paywall: PaywallOptions) {
-  generateOrderPaywallUrl(orderId: $orderId, paywall: $paywall) {
-    url
-  }
-}
-
-mutation CreateOrder($input: CreateOrderInput!) {
-  createOrder(input: $input) {
-    orderId
-    paywallUrl
   }
 }
 

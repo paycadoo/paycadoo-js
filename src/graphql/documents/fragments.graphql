@@ -56,6 +56,8 @@ fragment PaymentWithRefunds on Payment {
   }
 }
 
+# `deadlineDate` is left out on purpose: its database function reads a column
+# that no longer exists, so selecting it fails the whole query.
 fragment OrderFields on Order {
   id
   status
@@ -74,7 +76,6 @@ fragment OrderFields on Order {
   webhookUrl
   metadata
   ip
-  deadlineDate
   createdAt
   updatedAt
 }

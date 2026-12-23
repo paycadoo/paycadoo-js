@@ -25,15 +25,6 @@ query ListVouchers(
   }
 }
 
-mutation GenerateVoucher($input: GenerateOneVoucherInput!) {
-  generateVoucher(input: $input) {
-    voucherId
-    voucher {
-      ...VoucherFields
-    }
-  }
-}
-
 mutation GenerateVouchers($groupId: uuid!, $count: Int!, $startBalance: Int!) {
   generateVouchers(
     groupId: $groupId

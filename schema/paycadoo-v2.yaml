@@ -1,0 +1,617 @@
+openapi: 3.1.2
+
+info:
+  title: Paycadoo API v2
+  version: 2.0.0
+  description: |
+    API used by `@paycadoo/client`: orders of an invoice, manual payments, refunds of a single
+    payment, products, subscriptions with their items, and vouchers.
+
+    - Every request carries the project's API key in the `x-api-key` header. Records of other
+      projects are reported as not found.
+    - Amounts are integers in minor units (e.g. grosze). Dates are RFC 3339 with an explicit offset.
+    - Unknown body fields and unknown query parameters are rejected with `400`.
+    - Array query parameters are repeated: `externalProductId=1&externalProductId=2`.
+    - `404` names the missing record (`ORDER_NOT_FOUND`). A bare `NOT_FOUND` means an unknown path.
+    - A list that would exceed its ceiling fails with `422 RESULT_TOO_LARGE`. It is never truncated.
+
+security:
+  - ApiKey: []
+
+paths:
+  /v2/orders:
+    post:
+      operationId: createOrder
+      summary: Create an order
+      description: |
+        `webhookUrl` and `returnUrl` default to the project's addresses. Exactly one of `customer`
+        and `customerId` (an existing customer) is required. An `id` or `merchantId` already in use
+        gives `409 ORDER_ALREADY_EXISTS`.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreateOrderBody' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/CreatedOrder' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+    get:
+      operationId: listInvoiceOrders
+      summary: Orders of an invoice, newest first
+      description: |
+        Matches orders whose `id` or `merchantId` equals `invoiceId`, or whose `merchantId` is
+        `<invoiceId>/<uuid>`. `invoiceId` does not have to be a UUID. Ceiling: 200 orders.
+      parameters:
+        - { name: invoiceId, in: query, required: true, schema: { type: string, minLength: 1 } }
+        - name: onlyWithPayments
+          in: query
+          description: Only orders that are `PAID` or have a `PAID` or `PENDING` payment.
+          schema: { type: boolean, default: false }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/OrderList' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v2/orders/fill-titles:
+    post:
+      operationId: fillOrderTitles
+      summary: Set titles of orders that have none
+      description: Changes only titles that are null or blank. Safe to repeat. Unknown orders are skipped.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/FillTitlesBody' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/FilledTitles' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+  /v2/orders/{id}:
+    get:
+      operationId: getOrder
+      summary: Order with items and payments
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v2/orders/{id}/paywall-url:
+    get:
+      operationId: getPaywallUrl
+      summary: Address of the payment page
+      description: An order that no longer accepts payments gives `409 ORDER_INVALID_STATUS`.
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/PaywallUrl' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /v2/orders/{id}/manual-payments:
+    post:
+      operationId: createManualPayment
+      summary: Record a payment received outside the gateway
+      description: |
+        `amount` is in the currency of the order and defaults to the remaining amount. `currency`
+        is the currency of the payment and defaults to the currency of the order; when it differs,
+        the amount is converted. A paid order gives `409 ORDER_INVALID_STATUS`. Expired and rejected
+        orders still accept a manual payment.
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ManualPaymentBody' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/CreatedPayment' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /v2/payments/{id}:
+    get:
+      operationId: getPayment
+      summary: Payment
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Payment' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v2/payments/{id}/refunds:
+    post:
+      operationId: refundPayment
+      summary: Refund a payment, in part or in full
+      description: |
+        Refusals with `409`: `REFUND_AMOUNT_EXCEEDED` (more than is left to refund),
+        `REFUND_IN_PROGRESS` (another refund of this payment is pending), `PAYMENT_NOT_REFUNDABLE`
+        (not paid or already refunded in full). `502 REFUND_PROVIDER_ERROR`: refused by the provider.
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RefundBody' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/CreatedRefund' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+  /v2/products:
+    get:
+      operationId: listProducts
+      summary: Products, without deleted ones
+      description: 'Ceiling: 1000 products. Without `sortBy` in order of creation.'
+      parameters:
+        - { name: externalId, in: query, schema: { type: array, items: { type: string } } }
+        - { name: excludeExternalId, in: query, schema: { type: array, items: { type: string } } }
+        - { name: sortBy, in: query, schema: { type: string, enum: [name] } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/ProductList' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v2/products/{id}:
+    get:
+      operationId: getProduct
+      summary: Product; a deleted one is not found
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Product' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v2/subscriptions:
+    post:
+      operationId: createSubscription
+      summary: Create a subscription without items
+      description: |
+        The customer is created or updated by `customer.id`. The first billing takes place on
+        `firstBillingDate`.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreateSubscriptionBody' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/CreatedSubscription' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+  /v2/subscriptions/price:
+    post:
+      operationId: calculateSubscriptionPrice
+      summary: Price of the period that ends on billingDate
+      description: |
+        Items run from `startDate`; the part of the period before it is not counted. Saves nothing.
+        `paymentInAdvance: true` gives `400 PAYMENT_IN_ADVANCE_UNSUPPORTED`.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SubscriptionPriceBody' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/SubscriptionPrice' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+  /v2/subscriptions/{id}:
+    get:
+      operationId: getSubscription
+      summary: Subscription without items
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Subscription' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v2/subscriptions/{id}/items:
+    post:
+      operationId: createSubscriptionItem
+      summary: Add an item to a subscription
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreateSubscriptionItemBody' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/SubscriptionItem' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v2/subscription-items:
+    get:
+      operationId: listSubscriptionItems
+      summary: Items that have not ended
+      description: |
+        `state=active`: already started, the newest `startsAt` first. `state=scheduled`: not started
+        yet, the earliest `startsAt` first. Without `state`: both, the newest first. "Now" is the time
+        of the database. Works without any filter. Ceiling: 10000 items.
+      parameters:
+        - { name: externalId, in: query, schema: { type: string } }
+        - { name: subscriptionId, in: query, schema: { type: string, format: uuid } }
+        - { name: externalProductId, in: query, schema: { type: array, items: { type: string } } }
+        - name: excludeExternalProductId
+          in: query
+          description: Items without `externalProductId` stay in the result.
+          schema: { type: array, items: { type: string } }
+        - { name: state, in: query, schema: { type: string, enum: [active, scheduled] } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/SubscriptionItemList' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v2/subscription-items/end:
+    post:
+      operationId: endSubscriptionItems
+      summary: End items that have not ended
+      description: |
+        `externalId` or `subscriptionId` is required. `endsAt` defaults to now. With
+        `onlyWithoutEndDate` items that already have an end date are left alone.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/EndSubscriptionItemsBody' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/EndedItems' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+  /v2/subscription-items/{id}:
+    patch:
+      operationId: updateSubscriptionItem
+      summary: Set the end date of an item
+      description: Works also for an item that has already ended. Safe to repeat.
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UpdateSubscriptionItemBody' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/SubscriptionItem' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v2/vouchers:
+    post:
+      operationId: createVoucher
+      summary: Issue one voucher in a voucher group
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreateVoucherBody' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Voucher' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+components:
+  securitySchemes:
+    ApiKey: { type: apiKey, in: header, name: x-api-key }
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+  responses:
+    Error: { description: Error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  schemas:
+    Error:
+      type: object
+      description: '`code` is stable; `message` is for people and may change.'
+      properties:
+        code: { type: string }
+        message: { type: string }
+        errors: { type: array, items: { type: object } }
+      required: [code, message]
+    Amount: { type: integer, minimum: 0, maximum: 2147483647 }
+    PositiveAmount: { type: integer, minimum: 1, maximum: 2147483647 }
+    Currency: { type: string, pattern: '^[A-Z]{3}$' }
+    Customer:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string, minLength: 1, description: Identifier of the customer in your system }
+        email: { type: string, format: email }
+        firstName: { type: string }
+        lastName: { type: string }
+      required: [id, email, firstName, lastName]
+    CreateOrderBody:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid, description: Generated when omitted }
+        merchantId: { type: string, minLength: 1 }
+        title: { type: string }
+        price: { $ref: '#/components/schemas/Amount' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        webhookUrl: { type: string, format: uri }
+        returnUrl: { type: string, format: uri }
+        ip: { type: string }
+        metadata: { type: object }
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              name: { type: string }
+              price: { $ref: '#/components/schemas/Amount' }
+              qty: { $ref: '#/components/schemas/PositiveAmount' }
+            required: [name, price, qty]
+        customer: { $ref: '#/components/schemas/Customer' }
+        customerId: { type: string, minLength: 1 }
+      required: [title, price, currency]
+      oneOf:
+        - required: [customer]
+        - required: [customerId]
+    CreatedOrder:
+      type: object
+      additionalProperties: false
+      properties:
+        orderId: { type: string, format: uuid }
+        paywallUrl: { type: string, format: uri }
+      required: [orderId, paywallUrl]
+    FillTitlesBody:
+      type: object
+      additionalProperties: false
+      properties:
+        orders:
+          type: array
+          maxItems: 1000
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              id: { type: string, format: uuid }
+              title: { type: string, minLength: 1 }
+            required: [id, title]
+      required: [orders]
+    FilledTitles:
+      type: object
+      additionalProperties: false
+      properties: { updated: { type: integer, minimum: 0 } }
+      required: [updated]
+    PaywallUrl:
+      type: object
+      additionalProperties: false
+      properties: { url: { type: string, format: uri } }
+      required: [url]
+    ManualPaymentBody:
+      type: object
+      additionalProperties: false
+      properties:
+        paymentMethodId: { type: string, minLength: 1, example: bank_transfer }
+        amount: { $ref: '#/components/schemas/PositiveAmount' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        externalId: { type: string, minLength: 1 }
+        ip: { type: string }
+      required: [paymentMethodId]
+    CreatedPayment:
+      type: object
+      additionalProperties: false
+      properties: { paymentId: { type: string, format: uuid } }
+      required: [paymentId]
+    RefundBody:
+      type: object
+      additionalProperties: false
+      properties:
+        amount: { $ref: '#/components/schemas/PositiveAmount' }
+        reason: { type: string }
+      required: [amount]
+    CreatedRefund:
+      type: object
+      additionalProperties: false
+      properties:
+        refundId: { type: string, format: uuid }
+        status: { type: string, enum: [PENDING, ACCEPTED] }
+      required: [refundId, status]
+    OrderItem:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: [string, 'null'] }
+        price: { type: integer }
+        qty: { type: integer }
+        productId: { type: [string, 'null'] }
+        details: { description: Any JSON value or null }
+      required: [id, name, price, qty, productId, details]
+    Payment:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        orderId: { type: string, format: uuid }
+        status: { type: string }
+        amount: { type: integer, description: In the currency of the payment }
+        currency: { $ref: '#/components/schemas/Currency' }
+        orderCurrencyAmount: { type: integer, description: The same amount in the currency of the order }
+        refundedAmount: { type: integer, description: 'Sum of accepted refunds, in the currency of the payment' }
+        isManual: { type: boolean }
+        paymentMethodId: { type: string }
+        externalId: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+      required: [id, orderId, status, amount, currency, orderCurrencyAmount, refundedAmount, isManual, paymentMethodId, externalId, createdAt]
+    Order:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string }
+        merchantId: { type: [string, 'null'] }
+        title: { type: [string, 'null'] }
+        price: { type: integer }
+        currency: { $ref: '#/components/schemas/Currency' }
+        currentPrice: { type: integer, description: Price after surcharges and discounts }
+        paidAmount: { type: integer }
+        refundedAmount: { type: integer }
+        remainingAmount: { type: integer }
+        customerId: { type: string }
+        createdAt: { type: string, format: date-time }
+        items: { type: array, items: { $ref: '#/components/schemas/OrderItem' } }
+        payments: { type: array, items: { $ref: '#/components/schemas/Payment' } }
+      required: [id, status, merchantId, title, price, currency, currentPrice, paidAmount, refundedAmount, remainingAmount, customerId, createdAt, items, payments]
+    OrderList:
+      type: object
+      additionalProperties: false
+      properties: { data: { type: array, items: { $ref: '#/components/schemas/Order' } } }
+      required: [data]
+    Product:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        externalId: { type: string }
+        name: { type: string }
+        price: { type: integer }
+        currency: { $ref: '#/components/schemas/Currency' }
+        imageUrl: { type: [string, 'null'] }
+      required: [id, externalId, name, price, currency, imageUrl]
+    ProductList:
+      type: object
+      additionalProperties: false
+      properties: { data: { type: array, items: { $ref: '#/components/schemas/Product' } } }
+      required: [data]
+    Interval: { type: string, enum: [MINUTELY, WEEKLY, MONTHLY, CUSTOM] }
+    CustomInterval:
+      type: object
+      description: Required for interval `CUSTOM`, not allowed for others.
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        days: { type: integer, minimum: 1 }
+        weeks: { type: integer, minimum: 1 }
+        months: { type: integer, minimum: 1 }
+        years: { type: integer, minimum: 1 }
+    CreateSubscriptionBody:
+      type: object
+      additionalProperties: false
+      properties:
+        customer: { $ref: '#/components/schemas/Customer' }
+        title: { type: string }
+        interval: { $ref: '#/components/schemas/Interval' }
+        customInterval: { $ref: '#/components/schemas/CustomInterval' }
+        firstBillingDate: { type: string, format: date-time }
+        paymentMethod: { type: string, minLength: 1 }
+        paymentInAdvance: { type: boolean }
+        webhookUrl: { type: string, format: uri }
+        currency: { type: string, pattern: '^[A-Z]{3}$', default: PLN }
+      required: [customer, title, interval, firstBillingDate, paymentMethod, paymentInAdvance, webhookUrl]
+    CreatedSubscription:
+      type: object
+      additionalProperties: false
+      properties: { id: { type: string, format: uuid } }
+      required: [id]
+    Subscription:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: [string, 'null'] }
+        status: { type: string, enum: [ACTIVE, PAST_DUE, SUSPENDED, CANCELLED, ENDED] }
+        customerId: { type: string }
+        interval: { $ref: '#/components/schemas/Interval' }
+        customInterval: { type: [object, 'null'] }
+        currency: { $ref: '#/components/schemas/Currency' }
+        paymentMethod: { type: string }
+        paymentInAdvance: { type: boolean }
+        webhookUrl: { type: string }
+        firstBillingDate: { type: string, format: date-time }
+        currentBillingDate: { type: [string, 'null'], format: date-time }
+        lastBillingDate: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+      required: [id, title, status, customerId, interval, customInterval, currency, paymentMethod, paymentInAdvance, webhookUrl, firstBillingDate, currentBillingDate, lastBillingDate, createdAt]
+    PricedItem:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string, minLength: 1 }
+        price: { $ref: '#/components/schemas/Amount' }
+      required: [id, price]
+    SubscriptionPriceBody:
+      type: object
+      additionalProperties: false
+      properties:
+        interval: { $ref: '#/components/schemas/Interval' }
+        customInterval: { $ref: '#/components/schemas/CustomInterval' }
+        startDate: { type: string, format: date-time }
+        billingDate: { type: string, format: date-time }
+        paymentInAdvance: { type: boolean }
+        items: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/PricedItem' } }
+      required: [interval, startDate, billingDate, paymentInAdvance, items]
+    SubscriptionPrice:
+      type: object
+      additionalProperties: false
+      properties:
+        sum: { type: integer }
+        items: { type: array, items: { $ref: '#/components/schemas/PricedItem' } }
+      required: [sum, items]
+    CreateSubscriptionItemBody:
+      type: object
+      additionalProperties: false
+      properties:
+        externalId: { type: string, minLength: 1, description: Your identifier of the thing the item is for }
+        externalProductId: { type: string, minLength: 1 }
+        productId: { type: string, format: uuid }
+        name: { type: string }
+        imageUrl: { type: string }
+        details: { type: object }
+        startsAt: { type: string, format: date-time }
+        prices:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              price: { $ref: '#/components/schemas/Amount' }
+              qty: { $ref: '#/components/schemas/PositiveAmount' }
+            required: [price, qty]
+      required: [externalId, externalProductId, productId, name, details, startsAt, prices]
+    UpdateSubscriptionItemBody:
+      type: object
+      additionalProperties: false
+      properties: { endsAt: { type: string, format: date-time } }
+      required: [endsAt]
+    EndSubscriptionItemsBody:
+      type: object
+      additionalProperties: false
+      properties:
+        externalId: { type: string, minLength: 1 }
+        subscriptionId: { type: string, format: uuid }
+        externalProductIds: { type: array, minItems: 1, maxItems: 1000, items: { type: string, minLength: 1 } }
+        onlyWithoutEndDate: { type: boolean, default: false }
+        endsAt: { type: string, format: date-time }
+      anyOf:
+        - required: [externalId]
+        - required: [subscriptionId]
+    EndedItems:
+      type: object
+      additionalProperties: false
+      properties: { ended: { type: integer, minimum: 0 } }
+      required: [ended]
+    SubscriptionItem:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        subscriptionId: { type: string, format: uuid }
+        externalId: { type: [string, 'null'] }
+        externalProductId: { type: [string, 'null'] }
+        productId: { type: [string, 'null'], format: uuid }
+        name: { type: [string, 'null'] }
+        price: { type: [integer, 'null'], description: Price in force now }
+        qty: { type: [integer, 'null'] }
+        details: { description: Any JSON value or null }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: [string, 'null'], format: date-time }
+        isPaused: { type: boolean }
+        product:
+          type: [object, 'null']
+          additionalProperties: false
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            externalId: { type: string }
+          required: [id, name, externalId]
+        pauses:
+          type: array
+          description: Pauses that have not started yet, the earliest first
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              id: { type: string, format: uuid }
+              startsAt: { type: string, format: date-time }
+              endsAt: { type: string, format: date-time }
+            required: [id, startsAt, endsAt]
+      required: [id, subscriptionId, externalId, externalProductId, productId, name, price, qty, details, startsAt, endsAt, isPaused, product, pauses]
+    SubscriptionItemList:
+      type: object
+      additionalProperties: false
+      properties: { data: { type: array, items: { $ref: '#/components/schemas/SubscriptionItem' } } }
+      required: [data]
+    CreateVoucherBody:
+      type: object
+      additionalProperties: false
+      properties:
+        groupId: { type: string, format: uuid }
+        startBalance: { $ref: '#/components/schemas/PositiveAmount' }
+      required: [groupId, startBalance]
+    Voucher:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        startBalance: { type: integer }
+        currency: { $ref: '#/components/schemas/Currency' }
+        endsAt: { type: [string, 'null'], format: date-time }
+      required: [id, code, startBalance, currency, endsAt]

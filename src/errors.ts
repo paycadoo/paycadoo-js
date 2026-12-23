@@ -76,21 +76,32 @@ export class PaycadooHttpError extends PaycadooError {
   readonly statusText: string;
   /** Response body, truncated — enough to debug, small enough to log. */
   readonly body: string | undefined;
+  /** `code` from the response body, when the API sent one. */
+  readonly code: PaycadooErrorCode | undefined;
+  /** `errors` from the response body: what exactly failed validation. */
+  readonly details: unknown;
 
   constructor(
     status: number,
     statusText: string,
     body: string | undefined,
-    context: PaycadooErrorContext = {},
+    context: PaycadooErrorContext & {
+      readonly code?: PaycadooErrorCode;
+      readonly reason?: string;
+      readonly details?: unknown;
+    } = {},
   ) {
-    super(`Paycadoo responded with HTTP ${status} ${statusText}`.trim(), context);
+    const summary = `Paycadoo responded with HTTP ${status} ${statusText}`.trim();
+    super(context.reason ? `${summary}: ${context.reason}` : summary, context);
     this.status = status;
     this.statusText = statusText;
     this.body = body;
+    this.code = context.code;
+    this.details = context.details;
   }
 
   override toJSON(): Record<string, unknown> {
-    return { ...super.toJSON(), status: this.status, body: this.body };
+    return { ...super.toJSON(), status: this.status, code: this.code, body: this.body };
   }
 }
 
@@ -154,5 +165,6 @@ export const isPaycadooNetworkError = (
 export const isPaycadooErrorCode = <const TCode extends PaycadooErrorCode>(
   error: unknown,
   code: TCode,
-): error is PaycadooGraphQLError & { code: TCode } =>
-  error instanceof PaycadooGraphQLError && error.code === code;
+): error is (PaycadooGraphQLError | PaycadooHttpError) & { code: TCode } =>
+  (error instanceof PaycadooGraphQLError || error instanceof PaycadooHttpError) &&
+  error.code === code;

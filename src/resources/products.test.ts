@@ -4,51 +4,54 @@ import { createProductsResource } from "./products.js";
 
 describe("products", () => {
   describe("list", () => {
-    it("should carry the exclusion as _nin and close the caller's filter last", async () => {
+    it("should send only the conditions that were given, the caller's filter last", async () => {
       const spy = createExecutorSpy(() => ({ product: [] }));
 
       await createProductsResource(spy.execute).list({
+        externalIds: ["0", "1"],
         excludeExternalIds: ["gsm"],
-        where: { currency: { _eq: "PLN" } } as never,
+        where: { currency: { _eq: "PLN" } },
       });
 
-      const [call] = spy.callTo("ListProducts");
-      expect(call?.document).toContain("_nin: $excludeExternalIds");
-      expect(call?.document).toContain("{_and: $and}");
-      expect(call?.variables).toMatchObject({
-        excludeExternalIds: ["gsm"],
-        and: [{ currency: { _eq: "PLN" } }],
+      expect(spy.callTo("ListProducts")[0]?.variables).toMatchObject({
+        and: [
+          { externalId: { _in: ["0", "1"] } },
+          { externalId: { _nin: ["gsm"] } },
+          { deletedAt: { _isNull: true } },
+          { currency: { _eq: "PLN" } },
+        ],
       });
     });
 
-    it("should filter out soft-deleted products by default", async () => {
+    // Hasura answers "expected a list, but found null" to a condition whose
+    // variable is missing, so an unused filter must not appear at all.
+    it("should filter out only soft-deleted products by default", async () => {
       const spy = createExecutorSpy(() => ({ product: [] }));
 
       await createProductsResource(spy.execute).list();
 
-      const [call] = spy.callTo("ListProducts");
-      expect(call?.document).toContain("deletedAt: {_isNull: $notDeleted}");
-      expect(call?.variables).toMatchObject({ notDeleted: true, and: [] });
+      expect(spy.callTo("ListProducts")[0]?.variables).toMatchObject({
+        and: [{ deletedAt: { _isNull: true } }],
+      });
     });
 
-    it("should drop the deletedAt condition when asked to include deleted", async () => {
+    it("should send no condition at all when asked to include deleted", async () => {
       const spy = createExecutorSpy(() => ({ product: [] }));
 
       await createProductsResource(spy.execute).list({ includeDeleted: true });
 
-      // `null` rather than `false`: Hasura drops a null comparison, and
-      // `_isNull: false` would mean "only deleted".
-      expect(spy.callTo("ListProducts")[0]?.variables).toMatchObject({ notDeleted: null });
+      expect(spy.callTo("ListProducts")[0]?.variables).toMatchObject({ and: [] });
     });
+  });
 
-    it("should pass an inclusion list as _in", async () => {
+  describe("sortBy", () => {
+    it("should sort by name without a Hasura-shaped orderBy", async () => {
       const spy = createExecutorSpy(() => ({ product: [] }));
 
-      await createProductsResource(spy.execute).list({ externalIds: ["0", "1"] });
+      await createProductsResource(spy.execute).list({ sortBy: "name" });
 
-      expect(spy.callTo("ListProducts")[0]?.variables).toMatchObject({
-        externalIds: ["0", "1"],
-      });
+      expect(spy.calls[0]?.variables).toMatchObject({ orderBy: { name: "ASC" } });
+      expect(spy.calls[0]?.options).toEqual({});
     });
   });
 
@@ -82,7 +85,7 @@ describe("ProductFilter", () => {
     await createProductsResource(spy.execute).list({ where: { id: { _eq: "p1" } } });
 
     expect(spy.callTo("ListProducts")[0]?.variables).toMatchObject({
-      and: [{ id: { _eq: "p1" } }],
+      and: [{ deletedAt: { _isNull: true } }, { id: { _eq: "p1" } }],
     });
   });
 });

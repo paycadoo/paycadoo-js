@@ -6454,9 +6454,9 @@ export type PaymentFieldsFragment = { __typename?: 'Payment', id: string, orderI
 
 export type PaymentWithRefundsFragment = { __typename?: 'Payment', id: string, orderId: string, status: PaymentStatusEnum, amount: number, currency: string, orderCurrencyAmount: number, refundedAmount?: number | null, paymentMethodId: string, externalId?: string | null, merchantId?: string | null, isManual: boolean, ip?: string | null, redirectUrl?: string | null, error?: string | null, errorMessage?: string | null, rejectReason?: string | null, createdAt: string, updatedAt: string, refunds: Array<{ __typename?: 'Refund', id: string, paymentId: string, status: RefundStatusEnum, amount: number, orderCurrencyAmount: number, merchantId?: string | null, externalId?: string | null, reason?: string | null, createdAt: string, updatedAt: string }> };
 
-export type OrderFieldsFragment = { __typename?: 'Order', id: string, status: OrderStatusEnum, merchantId?: string | null, title?: string | null, price: number, currency: CurrencyEnum, currentPrice?: number | null, paidAmount?: number | null, refundedAmount?: number | null, remainingAmount?: number | null, customerId: string, projectId: string, subscriptionId?: string | null, returnUrl?: string | null, webhookUrl: string, metadata: unknown, ip?: string | null, deadlineDate?: string | null, createdAt: string, updatedAt: string };
+export type OrderFieldsFragment = { __typename?: 'Order', id: string, status: OrderStatusEnum, merchantId?: string | null, title?: string | null, price: number, currency: CurrencyEnum, currentPrice?: number | null, paidAmount?: number | null, refundedAmount?: number | null, remainingAmount?: number | null, customerId: string, projectId: string, subscriptionId?: string | null, returnUrl?: string | null, webhookUrl: string, metadata: unknown, ip?: string | null, createdAt: string, updatedAt: string };
 
-export type OrderDetailFragment = { __typename?: 'Order', id: string, status: OrderStatusEnum, merchantId?: string | null, title?: string | null, price: number, currency: CurrencyEnum, currentPrice?: number | null, paidAmount?: number | null, refundedAmount?: number | null, remainingAmount?: number | null, customerId: string, projectId: string, subscriptionId?: string | null, returnUrl?: string | null, webhookUrl: string, metadata: unknown, ip?: string | null, deadlineDate?: string | null, createdAt: string, updatedAt: string, customer?: { __typename?: 'Customer', id: string, email: string, firstName: string, lastName: string } | null, items: Array<{ __typename?: 'OrderItem', id: string, name?: string | null, price: number, qty: number, productId?: string | null, details?: unknown | null, createdAt: string }>, payments: Array<{ __typename?: 'Payment', id: string, orderId: string, status: PaymentStatusEnum, amount: number, currency: string, orderCurrencyAmount: number, refundedAmount?: number | null, paymentMethodId: string, externalId?: string | null, merchantId?: string | null, isManual: boolean, ip?: string | null, redirectUrl?: string | null, error?: string | null, errorMessage?: string | null, rejectReason?: string | null, createdAt: string, updatedAt: string, refunds: Array<{ __typename?: 'Refund', id: string, paymentId: string, status: RefundStatusEnum, amount: number, orderCurrencyAmount: number, merchantId?: string | null, externalId?: string | null, reason?: string | null, createdAt: string, updatedAt: string }> }> };
+export type OrderDetailFragment = { __typename?: 'Order', id: string, status: OrderStatusEnum, merchantId?: string | null, title?: string | null, price: number, currency: CurrencyEnum, currentPrice?: number | null, paidAmount?: number | null, refundedAmount?: number | null, remainingAmount?: number | null, customerId: string, projectId: string, subscriptionId?: string | null, returnUrl?: string | null, webhookUrl: string, metadata: unknown, ip?: string | null, createdAt: string, updatedAt: string, customer?: { __typename?: 'Customer', id: string, email: string, firstName: string, lastName: string } | null, items: Array<{ __typename?: 'OrderItem', id: string, name?: string | null, price: number, qty: number, productId?: string | null, details?: unknown | null, createdAt: string }>, payments: Array<{ __typename?: 'Payment', id: string, orderId: string, status: PaymentStatusEnum, amount: number, currency: string, orderCurrencyAmount: number, refundedAmount?: number | null, paymentMethodId: string, externalId?: string | null, merchantId?: string | null, isManual: boolean, ip?: string | null, redirectUrl?: string | null, error?: string | null, errorMessage?: string | null, rejectReason?: string | null, createdAt: string, updatedAt: string, refunds: Array<{ __typename?: 'Refund', id: string, paymentId: string, status: RefundStatusEnum, amount: number, orderCurrencyAmount: number, merchantId?: string | null, externalId?: string | null, reason?: string | null, createdAt: string, updatedAt: string }> }> };
 
 export type ProductFieldsFragment = { __typename?: 'Product', id: string, externalId: string, name: string, price: number, currency: CurrencyEnum, imageUrl?: string | null, subscriptionInterval: SubscriptionIntervalEnum, customInterval?: unknown | null, additionalParameters?: unknown | null, projectId: string, deletedAt?: string | null, createdAt: string };
 
@@ -6479,7 +6479,7 @@ export type GetOrderQueryVariables = Exact<{
 }>;
 
 
-export type GetOrderQuery = { __typename?: 'query_root', orderByPk?: { __typename?: 'Order', id: string, status: OrderStatusEnum, merchantId?: string | null, title?: string | null, price: number, currency: CurrencyEnum, currentPrice?: number | null, paidAmount?: number | null, refundedAmount?: number | null, remainingAmount?: number | null, customerId: string, projectId: string, subscriptionId?: string | null, returnUrl?: string | null, webhookUrl: string, metadata: unknown, ip?: string | null, deadlineDate?: string | null, createdAt: string, updatedAt: string, customer?: { __typename?: 'Customer', id: string, email: string, firstName: string, lastName: string } | null, items: Array<{ __typename?: 'OrderItem', id: string, name?: string | null, price: number, qty: number, productId?: string | null, details?: unknown | null, createdAt: string }>, payments: Array<{ __typename?: 'Payment', id: string, orderId: string, status: PaymentStatusEnum, amount: number, currency: string, orderCurrencyAmount: number, refundedAmount?: number | null, paymentMethodId: string, externalId?: string | null, merchantId?: string | null, isManual: boolean, ip?: string | null, redirectUrl?: string | null, error?: string | null, errorMessage?: string | null, rejectReason?: string | null, createdAt: string, updatedAt: string, refunds: Array<{ __typename?: 'Refund', id: string, paymentId: string, status: RefundStatusEnum, amount: number, orderCurrencyAmount: number, merchantId?: string | null, externalId?: string | null, reason?: string | null, createdAt: string, updatedAt: string }> }> } | null };
+export type GetOrderQuery = { __typename?: 'query_root', orderByPk?: { __typename?: 'Order', id: string, status: OrderStatusEnum, merchantId?: string | null, title?: string | null, price: number, currency: CurrencyEnum, currentPrice?: number | null, paidAmount?: number | null, refundedAmount?: number | null, remainingAmount?: number | null, customerId: string, projectId: string, subscriptionId?: string | null, returnUrl?: string | null, webhookUrl: string, metadata: unknown, ip?: string | null, createdAt: string, updatedAt: string, customer?: { __typename?: 'Customer', id: string, email: string, firstName: string, lastName: string } | null, items: Array<{ __typename?: 'OrderItem', id: string, name?: string | null, price: number, qty: number, productId?: string | null, details?: unknown | null, createdAt: string }>, payments: Array<{ __typename?: 'Payment', id: string, orderId: string, status: PaymentStatusEnum, amount: number, currency: string, orderCurrencyAmount: number, refundedAmount?: number | null, paymentMethodId: string, externalId?: string | null, merchantId?: string | null, isManual: boolean, ip?: string | null, redirectUrl?: string | null, error?: string | null, errorMessage?: string | null, rejectReason?: string | null, createdAt: string, updatedAt: string, refunds: Array<{ __typename?: 'Refund', id: string, paymentId: string, status: RefundStatusEnum, amount: number, orderCurrencyAmount: number, merchantId?: string | null, externalId?: string | null, reason?: string | null, createdAt: string, updatedAt: string }> }> } | null };
 
 export type ListOrdersQueryVariables = Exact<{
   where?: InputMaybe<OrderBoolExp>;
@@ -6489,14 +6489,14 @@ export type ListOrdersQueryVariables = Exact<{
 }>;
 
 
-export type ListOrdersQuery = { __typename?: 'query_root', order: Array<{ __typename?: 'Order', id: string, status: OrderStatusEnum, merchantId?: string | null, title?: string | null, price: number, currency: CurrencyEnum, currentPrice?: number | null, paidAmount?: number | null, refundedAmount?: number | null, remainingAmount?: number | null, customerId: string, projectId: string, subscriptionId?: string | null, returnUrl?: string | null, webhookUrl: string, metadata: unknown, ip?: string | null, deadlineDate?: string | null, createdAt: string, updatedAt: string }> };
+export type ListOrdersQuery = { __typename?: 'query_root', order: Array<{ __typename?: 'Order', id: string, status: OrderStatusEnum, merchantId?: string | null, title?: string | null, price: number, currency: CurrencyEnum, currentPrice?: number | null, paidAmount?: number | null, refundedAmount?: number | null, remainingAmount?: number | null, customerId: string, projectId: string, subscriptionId?: string | null, returnUrl?: string | null, webhookUrl: string, metadata: unknown, ip?: string | null, createdAt: string, updatedAt: string }> };
 
 export type FindOrderByMerchantIdQueryVariables = Exact<{
   merchantId: Scalars['String']['input'];
 }>;
 
 
-export type FindOrderByMerchantIdQuery = { __typename?: 'query_root', order: Array<{ __typename?: 'Order', id: string, status: OrderStatusEnum, merchantId?: string | null, title?: string | null, price: number, currency: CurrencyEnum, currentPrice?: number | null, paidAmount?: number | null, refundedAmount?: number | null, remainingAmount?: number | null, customerId: string, projectId: string, subscriptionId?: string | null, returnUrl?: string | null, webhookUrl: string, metadata: unknown, ip?: string | null, deadlineDate?: string | null, createdAt: string, updatedAt: string, customer?: { __typename?: 'Customer', id: string, email: string, firstName: string, lastName: string } | null, items: Array<{ __typename?: 'OrderItem', id: string, name?: string | null, price: number, qty: number, productId?: string | null, details?: unknown | null, createdAt: string }>, payments: Array<{ __typename?: 'Payment', id: string, orderId: string, status: PaymentStatusEnum, amount: number, currency: string, orderCurrencyAmount: number, refundedAmount?: number | null, paymentMethodId: string, externalId?: string | null, merchantId?: string | null, isManual: boolean, ip?: string | null, redirectUrl?: string | null, error?: string | null, errorMessage?: string | null, rejectReason?: string | null, createdAt: string, updatedAt: string, refunds: Array<{ __typename?: 'Refund', id: string, paymentId: string, status: RefundStatusEnum, amount: number, orderCurrencyAmount: number, merchantId?: string | null, externalId?: string | null, reason?: string | null, createdAt: string, updatedAt: string }> }> }> };
+export type FindOrderByMerchantIdQuery = { __typename?: 'query_root', order: Array<{ __typename?: 'Order', id: string, status: OrderStatusEnum, merchantId?: string | null, title?: string | null, price: number, currency: CurrencyEnum, currentPrice?: number | null, paidAmount?: number | null, refundedAmount?: number | null, remainingAmount?: number | null, customerId: string, projectId: string, subscriptionId?: string | null, returnUrl?: string | null, webhookUrl: string, metadata: unknown, ip?: string | null, createdAt: string, updatedAt: string, customer?: { __typename?: 'Customer', id: string, email: string, firstName: string, lastName: string } | null, items: Array<{ __typename?: 'OrderItem', id: string, name?: string | null, price: number, qty: number, productId?: string | null, details?: unknown | null, createdAt: string }>, payments: Array<{ __typename?: 'Payment', id: string, orderId: string, status: PaymentStatusEnum, amount: number, currency: string, orderCurrencyAmount: number, refundedAmount?: number | null, paymentMethodId: string, externalId?: string | null, merchantId?: string | null, isManual: boolean, ip?: string | null, redirectUrl?: string | null, error?: string | null, errorMessage?: string | null, rejectReason?: string | null, createdAt: string, updatedAt: string, refunds: Array<{ __typename?: 'Refund', id: string, paymentId: string, status: RefundStatusEnum, amount: number, orderCurrencyAmount: number, merchantId?: string | null, externalId?: string | null, reason?: string | null, createdAt: string, updatedAt: string }> }> }> };
 
 export type FindOrderByIdOrMerchantIdQueryVariables = Exact<{
   ids: Array<Scalars['uuid']['input']> | Scalars['uuid']['input'];
@@ -6504,7 +6504,17 @@ export type FindOrderByIdOrMerchantIdQueryVariables = Exact<{
 }>;
 
 
-export type FindOrderByIdOrMerchantIdQuery = { __typename?: 'query_root', order: Array<{ __typename?: 'Order', id: string, status: OrderStatusEnum, merchantId?: string | null, title?: string | null, price: number, currency: CurrencyEnum, currentPrice?: number | null, paidAmount?: number | null, refundedAmount?: number | null, remainingAmount?: number | null, customerId: string, projectId: string, subscriptionId?: string | null, returnUrl?: string | null, webhookUrl: string, metadata: unknown, ip?: string | null, deadlineDate?: string | null, createdAt: string, updatedAt: string, customer?: { __typename?: 'Customer', id: string, email: string, firstName: string, lastName: string } | null, items: Array<{ __typename?: 'OrderItem', id: string, name?: string | null, price: number, qty: number, productId?: string | null, details?: unknown | null, createdAt: string }>, payments: Array<{ __typename?: 'Payment', id: string, orderId: string, status: PaymentStatusEnum, amount: number, currency: string, orderCurrencyAmount: number, refundedAmount?: number | null, paymentMethodId: string, externalId?: string | null, merchantId?: string | null, isManual: boolean, ip?: string | null, redirectUrl?: string | null, error?: string | null, errorMessage?: string | null, rejectReason?: string | null, createdAt: string, updatedAt: string, refunds: Array<{ __typename?: 'Refund', id: string, paymentId: string, status: RefundStatusEnum, amount: number, orderCurrencyAmount: number, merchantId?: string | null, externalId?: string | null, reason?: string | null, createdAt: string, updatedAt: string }> }> }> };
+export type FindOrderByIdOrMerchantIdQuery = { __typename?: 'query_root', order: Array<{ __typename?: 'Order', id: string, status: OrderStatusEnum, merchantId?: string | null, title?: string | null, price: number, currency: CurrencyEnum, currentPrice?: number | null, paidAmount?: number | null, refundedAmount?: number | null, remainingAmount?: number | null, customerId: string, projectId: string, subscriptionId?: string | null, returnUrl?: string | null, webhookUrl: string, metadata: unknown, ip?: string | null, createdAt: string, updatedAt: string, customer?: { __typename?: 'Customer', id: string, email: string, firstName: string, lastName: string } | null, items: Array<{ __typename?: 'OrderItem', id: string, name?: string | null, price: number, qty: number, productId?: string | null, details?: unknown | null, createdAt: string }>, payments: Array<{ __typename?: 'Payment', id: string, orderId: string, status: PaymentStatusEnum, amount: number, currency: string, orderCurrencyAmount: number, refundedAmount?: number | null, paymentMethodId: string, externalId?: string | null, merchantId?: string | null, isManual: boolean, ip?: string | null, redirectUrl?: string | null, error?: string | null, errorMessage?: string | null, rejectReason?: string | null, createdAt: string, updatedAt: string, refunds: Array<{ __typename?: 'Refund', id: string, paymentId: string, status: RefundStatusEnum, amount: number, orderCurrencyAmount: number, merchantId?: string | null, externalId?: string | null, reason?: string | null, createdAt: string, updatedAt: string }> }> }> };
+
+export type ListOrdersForInvoiceQueryVariables = Exact<{
+  invoiceId: Scalars['uuid']['input'];
+  merchantId: Scalars['String']['input'];
+  successorMerchantId: Scalars['String']['input'];
+  and: Array<OrderBoolExp> | OrderBoolExp;
+}>;
+
+
+export type ListOrdersForInvoiceQuery = { __typename?: 'query_root', order: Array<{ __typename?: 'Order', id: string, status: OrderStatusEnum, merchantId?: string | null, title?: string | null, price: number, currency: CurrencyEnum, currentPrice?: number | null, paidAmount?: number | null, refundedAmount?: number | null, remainingAmount?: number | null, customerId: string, projectId: string, subscriptionId?: string | null, returnUrl?: string | null, webhookUrl: string, metadata: unknown, ip?: string | null, createdAt: string, updatedAt: string, payments: Array<{ __typename?: 'Payment', id: string, orderId: string, status: PaymentStatusEnum, amount: number, currency: string, orderCurrencyAmount: number, refundedAmount?: number | null, paymentMethodId: string, externalId?: string | null, merchantId?: string | null, isManual: boolean, ip?: string | null, redirectUrl?: string | null, error?: string | null, errorMessage?: string | null, rejectReason?: string | null, createdAt: string, updatedAt: string }> }> };
 
 export type GetOrderPaywallUrlQueryVariables = Exact<{
   orderId: Scalars['uuid']['input'];
@@ -6520,6 +6530,20 @@ export type CreateOrderMutationVariables = Exact<{
 
 
 export type CreateOrderMutation = { __typename?: 'mutation_root', createOrder: { __typename?: 'CreateOrderOutput', orderId: string, paywallUrl: string } };
+
+export type InsertOrderMutationVariables = Exact<{
+  object: OrderInsertInput;
+}>;
+
+
+export type InsertOrderMutation = { __typename?: 'mutation_root', insertOrderOne?: { __typename?: 'Order', id: string } | null };
+
+export type FillEmptyOrderTitlesMutationVariables = Exact<{
+  updates: Array<OrderUpdates> | OrderUpdates;
+}>;
+
+
+export type FillEmptyOrderTitlesMutation = { __typename?: 'mutation_root', updateOrderMany?: Array<{ __typename?: 'OrderMutationResponse', affectedRows: number } | null> | null };
 
 export type CancelOrderMutationVariables = Exact<{
   id: Scalars['uuid']['input'];
@@ -6608,7 +6632,7 @@ export type VerifyPaywallTokenMutationVariables = Exact<{
 }>;
 
 
-export type VerifyPaywallTokenMutation = { __typename?: 'mutation_root', verifyPaywallToken: { __typename?: 'VerifyPaywallTokenOutput', orderId: string, order?: { __typename?: 'Order', id: string, status: OrderStatusEnum, merchantId?: string | null, title?: string | null, price: number, currency: CurrencyEnum, currentPrice?: number | null, paidAmount?: number | null, refundedAmount?: number | null, remainingAmount?: number | null, customerId: string, projectId: string, subscriptionId?: string | null, returnUrl?: string | null, webhookUrl: string, metadata: unknown, ip?: string | null, deadlineDate?: string | null, createdAt: string, updatedAt: string } | null } };
+export type VerifyPaywallTokenMutation = { __typename?: 'mutation_root', verifyPaywallToken: { __typename?: 'VerifyPaywallTokenOutput', orderId: string, order?: { __typename?: 'Order', id: string, status: OrderStatusEnum, merchantId?: string | null, title?: string | null, price: number, currency: CurrencyEnum, currentPrice?: number | null, paidAmount?: number | null, refundedAmount?: number | null, remainingAmount?: number | null, customerId: string, projectId: string, subscriptionId?: string | null, returnUrl?: string | null, webhookUrl: string, metadata: unknown, ip?: string | null, createdAt: string, updatedAt: string } | null } };
 
 export type GetProjectPaymentMethodsQueryVariables = Exact<{
   paymentCurrency: Scalars['String']['input'];
@@ -6653,9 +6677,6 @@ export type GetProductQueryVariables = Exact<{
 export type GetProductQuery = { __typename?: 'query_root', productByPk?: { __typename?: 'Product', id: string, externalId: string, name: string, price: number, currency: CurrencyEnum, imageUrl?: string | null, subscriptionInterval: SubscriptionIntervalEnum, customInterval?: unknown | null, additionalParameters?: unknown | null, projectId: string, deletedAt?: string | null, createdAt: string } | null };
 
 export type ListProductsQueryVariables = Exact<{
-  externalIds?: InputMaybe<Array<Scalars['String']['input']> | Scalars['String']['input']>;
-  excludeExternalIds?: InputMaybe<Array<Scalars['String']['input']> | Scalars['String']['input']>;
-  notDeleted?: InputMaybe<Scalars['Boolean']['input']>;
   and: Array<ProductBoolExp> | ProductBoolExp;
   limit?: InputMaybe<Scalars['Int']['input']>;
   offset?: InputMaybe<Scalars['Int']['input']>;
@@ -6664,14 +6685,6 @@ export type ListProductsQueryVariables = Exact<{
 
 
 export type ListProductsQuery = { __typename?: 'query_root', product: Array<{ __typename?: 'Product', id: string, externalId: string, name: string, price: number, currency: CurrencyEnum, imageUrl?: string | null, subscriptionInterval: SubscriptionIntervalEnum, customInterval?: unknown | null, additionalParameters?: unknown | null, projectId: string, deletedAt?: string | null, createdAt: string }> };
-
-export type GetProductByExternalIdQueryVariables = Exact<{
-  externalId: Scalars['String']['input'];
-  notDeleted?: InputMaybe<Scalars['Boolean']['input']>;
-}>;
-
-
-export type GetProductByExternalIdQuery = { __typename?: 'query_root', product: Array<{ __typename?: 'Product', id: string, externalId: string, name: string, price: number, currency: CurrencyEnum, imageUrl?: string | null, subscriptionInterval: SubscriptionIntervalEnum, customInterval?: unknown | null, additionalParameters?: unknown | null, projectId: string, deletedAt?: string | null, createdAt: string }> };
 
 export type GetRefundQueryVariables = Exact<{
   id: Scalars['uuid']['input'];
@@ -6771,6 +6784,7 @@ export type FindActiveSubscriptionItemQuery = { __typename?: 'query_root', subsc
 
 export type FindScheduledSubscriptionItemQueryVariables = Exact<{
   and: Array<SubscriptionItemBoolExp> | SubscriptionItemBoolExp;
+  startsAtOrder?: InputMaybe<OrderBy>;
 }>;
 
 
@@ -6798,6 +6812,14 @@ export type EndSubscriptionItemsMutationVariables = Exact<{
 
 
 export type EndSubscriptionItemsMutation = { __typename?: 'mutation_root', updateSubscriptionItem?: { __typename?: 'SubscriptionItemMutationResponse', affectedRows: number } | null };
+
+export type EndOpenSubscriptionItemsMutationVariables = Exact<{
+  and: Array<SubscriptionItemBoolExp> | SubscriptionItemBoolExp;
+  endsAt?: InputMaybe<Scalars['timestamptz']['input']>;
+}>;
+
+
+export type EndOpenSubscriptionItemsMutation = { __typename?: 'mutation_root', updateSubscriptionItem?: { __typename?: 'SubscriptionItemMutationResponse', affectedRows: number } | null };
 
 export type EditSubscriptionItemMutationVariables = Exact<{
   id: Scalars['uuid']['input'];
@@ -6932,7 +6954,6 @@ export const OrderFieldsFragmentDoc = new TypedDocumentString(`
   webhookUrl
   metadata
   ip
-  deadlineDate
   createdAt
   updatedAt
 }
@@ -7115,7 +7136,6 @@ fragment OrderFields on Order {
   webhookUrl
   metadata
   ip
-  deadlineDate
   createdAt
   updatedAt
 }`, {"fragmentName":"OrderDetail"}) as unknown as TypedDocumentString<OrderDetailFragment, unknown>;
@@ -7402,7 +7422,6 @@ fragment OrderFields on Order {
   webhookUrl
   metadata
   ip
-  deadlineDate
   createdAt
   updatedAt
 }
@@ -7442,7 +7461,6 @@ export const ListOrdersDocument = new TypedDocumentString(`
   webhookUrl
   metadata
   ip
-  deadlineDate
   createdAt
   updatedAt
 }`) as unknown as TypedDocumentString<ListOrdersQuery, ListOrdersQueryVariables>;
@@ -7523,7 +7541,6 @@ fragment OrderFields on Order {
   webhookUrl
   metadata
   ip
-  deadlineDate
   createdAt
   updatedAt
 }
@@ -7619,7 +7636,6 @@ fragment OrderFields on Order {
   webhookUrl
   metadata
   ip
-  deadlineDate
   createdAt
   updatedAt
 }
@@ -7635,6 +7651,59 @@ fragment OrderDetail on Order {
     ...PaymentWithRefunds
   }
 }`) as unknown as TypedDocumentString<FindOrderByIdOrMerchantIdQuery, FindOrderByIdOrMerchantIdQueryVariables>;
+export const ListOrdersForInvoiceDocument = new TypedDocumentString(`
+    query ListOrdersForInvoice($invoiceId: uuid!, $merchantId: String!, $successorMerchantId: String!, $and: [OrderBoolExp!]!) {
+  order(
+    where: {_and: [{_or: [{id: {_eq: $invoiceId}}, {merchantId: {_eq: $merchantId}}, {merchantId: {_regex: $successorMerchantId}}]}, {_and: $and}]}
+    orderBy: {createdAt: DESC}
+  ) {
+    ...OrderFields
+    payments {
+      ...PaymentFields
+    }
+  }
+}
+    fragment PaymentFields on Payment {
+  id
+  orderId
+  status
+  amount
+  currency
+  orderCurrencyAmount
+  refundedAmount
+  paymentMethodId
+  externalId
+  merchantId
+  isManual
+  ip
+  redirectUrl
+  error
+  errorMessage
+  rejectReason
+  createdAt
+  updatedAt
+}
+fragment OrderFields on Order {
+  id
+  status
+  merchantId
+  title
+  price
+  currency
+  currentPrice
+  paidAmount
+  refundedAmount
+  remainingAmount
+  customerId
+  projectId
+  subscriptionId
+  returnUrl
+  webhookUrl
+  metadata
+  ip
+  createdAt
+  updatedAt
+}`) as unknown as TypedDocumentString<ListOrdersForInvoiceQuery, ListOrdersForInvoiceQueryVariables>;
 export const GetOrderPaywallUrlDocument = new TypedDocumentString(`
     query GetOrderPaywallUrl($orderId: uuid!, $paywall: PaywallOptions) {
   generateOrderPaywallUrl(orderId: $orderId, paywall: $paywall) {
@@ -7650,6 +7719,20 @@ export const CreateOrderDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<CreateOrderMutation, CreateOrderMutationVariables>;
+export const InsertOrderDocument = new TypedDocumentString(`
+    mutation InsertOrder($object: OrderInsertInput!) {
+  insertOrderOne(object: $object) {
+    id
+  }
+}
+    `) as unknown as TypedDocumentString<InsertOrderMutation, InsertOrderMutationVariables>;
+export const FillEmptyOrderTitlesDocument = new TypedDocumentString(`
+    mutation FillEmptyOrderTitles($updates: [OrderUpdates!]!) {
+  updateOrderMany(updates: $updates) {
+    affectedRows
+  }
+}
+    `) as unknown as TypedDocumentString<FillEmptyOrderTitlesMutation, FillEmptyOrderTitlesMutationVariables>;
 export const CancelOrderDocument = new TypedDocumentString(`
     mutation CancelOrder($id: uuid!) {
   cancelOrder(id: $id) {
@@ -7926,7 +8009,6 @@ export const VerifyPaywallTokenDocument = new TypedDocumentString(`
   webhookUrl
   metadata
   ip
-  deadlineDate
   createdAt
   updatedAt
 }`) as unknown as TypedDocumentString<VerifyPaywallTokenMutation, VerifyPaywallTokenMutationVariables>;
@@ -7994,13 +8076,8 @@ export const GetProductDocument = new TypedDocumentString(`
   createdAt
 }`) as unknown as TypedDocumentString<GetProductQuery, GetProductQueryVariables>;
 export const ListProductsDocument = new TypedDocumentString(`
-    query ListProducts($externalIds: [String!], $excludeExternalIds: [String!], $notDeleted: Boolean, $and: [ProductBoolExp!]!, $limit: Int, $offset: Int, $orderBy: [ProductOrderBy!]) {
-  product(
-    where: {_and: [{externalId: {_in: $externalIds, _nin: $excludeExternalIds}}, {deletedAt: {_isNull: $notDeleted}}, {_and: $and}]}
-    limit: $limit
-    offset: $offset
-    orderBy: $orderBy
-  ) {
+    query ListProducts($and: [ProductBoolExp!]!, $limit: Int, $offset: Int, $orderBy: [ProductOrderBy!]) {
+  product(where: {_and: $and}, limit: $limit, offset: $offset, orderBy: $orderBy) {
     ...ProductFields
   }
 }
@@ -8018,29 +8095,6 @@ export const ListProductsDocument = new TypedDocumentString(`
   deletedAt
   createdAt
 }`) as unknown as TypedDocumentString<ListProductsQuery, ListProductsQueryVariables>;
-export const GetProductByExternalIdDocument = new TypedDocumentString(`
-    query GetProductByExternalId($externalId: String!, $notDeleted: Boolean) {
-  product(
-    where: {_and: [{externalId: {_eq: $externalId}}, {deletedAt: {_isNull: $notDeleted}}]}
-    limit: 1
-  ) {
-    ...ProductFields
-  }
-}
-    fragment ProductFields on Product {
-  id
-  externalId
-  name
-  price
-  currency
-  imageUrl
-  subscriptionInterval
-  customInterval
-  additionalParameters
-  projectId
-  deletedAt
-  createdAt
-}`) as unknown as TypedDocumentString<GetProductByExternalIdQuery, GetProductByExternalIdQueryVariables>;
 export const GetRefundDocument = new TypedDocumentString(`
     query GetRefund($id: uuid!) {
   refundByPk(id: $id) {
@@ -8372,10 +8426,10 @@ fragment SubscriptionItemDetail on SubscriptionItem {
   }
 }`) as unknown as TypedDocumentString<FindActiveSubscriptionItemQuery, FindActiveSubscriptionItemQueryVariables>;
 export const FindScheduledSubscriptionItemDocument = new TypedDocumentString(`
-    query FindScheduledSubscriptionItem($and: [SubscriptionItemBoolExp!]!) {
+    query FindScheduledSubscriptionItem($and: [SubscriptionItemBoolExp!]!, $startsAtOrder: OrderBy = ASC) {
   subscriptionItem(
     where: {_and: [{startsAt: {_gt: "now()"}}, {_or: [{endsAt: {_isNull: true}}, {endsAt: {_gt: "now()"}}]}, {_and: $and}]}
-    orderBy: {startsAt: ASC}
+    orderBy: {startsAt: $startsAtOrder}
     limit: 1
   ) {
     ...SubscriptionItemDetail
@@ -8557,6 +8611,16 @@ export const EndSubscriptionItemsDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<EndSubscriptionItemsMutation, EndSubscriptionItemsMutationVariables>;
+export const EndOpenSubscriptionItemsDocument = new TypedDocumentString(`
+    mutation EndOpenSubscriptionItems($and: [SubscriptionItemBoolExp!]!, $endsAt: timestamptz = "now()") {
+  updateSubscriptionItem(
+    where: {_and: [{_or: [{endsAt: {_isNull: true}}, {endsAt: {_gt: "now()"}}]}, {_and: $and}]}
+    _set: {endsAt: $endsAt}
+  ) {
+    affectedRows
+  }
+}
+    `) as unknown as TypedDocumentString<EndOpenSubscriptionItemsMutation, EndOpenSubscriptionItemsMutationVariables>;
 export const EditSubscriptionItemDocument = new TypedDocumentString(`
     mutation EditSubscriptionItem($id: uuid!, $input: UpdateSubscriptionItemSubscriptionitemsetinput!) {
   editSubscriptionItem(id: $id, input: $input) {

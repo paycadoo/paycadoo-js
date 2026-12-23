@@ -25,6 +25,8 @@ describe("retry contract over the real transport", () => {
   it.each([
     ["orders.create", (c: ReturnType<typeof createPaycadooClient>) =>
       c.orders.create({ merchantId: "m" } as never)],
+    ["orders.createWithId", (c: ReturnType<typeof createPaycadooClient>) =>
+      c.orders.createWithId({ id: ORDER_ID, items: [] } as never)],
     ["orders.refund", (c: ReturnType<typeof createPaycadooClient>) =>
       c.orders.refund({ orderId: ORDER_ID } as never)],
     ["payments.create", (c: ReturnType<typeof createPaycadooClient>) =>
@@ -52,6 +54,8 @@ describe("retry contract over the real transport", () => {
   it.each([
     ["subscriptions.items.setEndsAt", (c: ReturnType<typeof createPaycadooClient>) =>
       c.subscriptions.items.setEndsAt("i1", null)],
+    ["subscriptions.items.end", (c: ReturnType<typeof createPaycadooClient>) =>
+      c.subscriptions.items.end({ externalId: "device-1" })],
     ["subscriptions.items.endMany", (c: ReturnType<typeof createPaycadooClient>) =>
       c.subscriptions.items.endMany({} as never)],
   ])("should allow retrying %s, which only writes a date", async (_name, call) => {

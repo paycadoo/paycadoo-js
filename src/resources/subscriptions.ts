@@ -3,6 +3,7 @@ import {
   CreateSubscriptionDocument,
   DeleteSubscriptionItemPauseDocument,
   EditSubscriptionItemDocument,
+  EndOpenSubscriptionItemsDocument,
   EndSubscriptionItemsDocument,
   FindActiveSubscriptionItemDocument,
   FindScheduledSubscriptionItemDocument,
@@ -32,6 +33,7 @@ import {
   type SubscriptionItemPauseInsertInput,
   type UpdateSubscriptionItemSubscriptionitemsetinput,
 } from "../generated/graphql.js";
+import { PaycadooConfigError } from "../errors.js";
 import { paginate } from "../pagination.js";
 import type { GraphqlExecutor, RequestOptions } from "../types.js";
 import {
@@ -58,30 +60,65 @@ export interface ListSubscriptionsOptions extends ListOptions {
   orderBy?: ListSubscriptionsQueryVariables["orderBy"];
 }
 
-export interface ListSubscriptionItemsOptions extends ListOptions {
-  where?: SubscriptionItemBoolExp;
-  orderBy?: ListSubscriptionItemsQueryVariables["orderBy"];
-}
-
-export interface ListAllSubscriptionItemsOptions extends ListAllOptions {
-  where?: SubscriptionItemBoolExp;
-  orderBy?: ListSubscriptionItemsQueryVariables["orderBy"];
-}
-
-/** Which item to find. `externalId` is your own key on the item. */
-export interface FindSubscriptionItemOptions extends RequestOptions {
+/** Named filters over subscription items. Every one given must match. */
+export interface SubscriptionItemFilter {
+  /** Your own key on the item. */
   externalId?: string;
   subscriptionId?: string;
-  /** Extra Hasura filter, applied last. */
+  /** Keep only items of these products, by your own product key. */
+  externalProductIds?: string[];
+  /** Drop items of these products, by your own product key. */
+  excludeExternalProductIds?: string[];
+}
+
+export interface ListSubscriptionItemsOptions
+  extends ListOptions,
+    SubscriptionItemFilter {
+  /** Extra Hasura filter, applied last. Prefer the named filters. */
+  where?: SubscriptionItemBoolExp;
+  orderBy?: ListSubscriptionItemsQueryVariables["orderBy"];
+}
+
+export interface ListAllSubscriptionItemsOptions
+  extends ListAllOptions,
+    SubscriptionItemFilter {
+  /** Extra Hasura filter, applied last. Prefer the named filters. */
+  where?: SubscriptionItemBoolExp;
+  orderBy?: ListSubscriptionItemsQueryVariables["orderBy"];
+}
+
+/** Which item to find. */
+export interface FindSubscriptionItemOptions
+  extends RequestOptions,
+    SubscriptionItemFilter {
+  /** Extra Hasura filter, applied last. Prefer the named filters. */
   where?: SubscriptionItemBoolExp;
 }
+
+export interface FindScheduledSubscriptionItemOptions
+  extends FindSubscriptionItemOptions {
+  /** Which one to return when several are scheduled. Default: `"earliest"`. */
+  pick?: "earliest" | "latest";
+}
+
+/**
+ * Which items to end. An `externalId` or a `subscriptionId` is required, so a
+ * filter that came out empty cannot end every subscription in the project.
+ */
+export type EndSubscriptionItemsFilter = SubscriptionItemFilter &
+  ({ externalId: string } | { subscriptionId: string }) & {
+    /** Leave items that already have a future end date as they are. */
+    onlyWithoutEndDate?: boolean;
+  };
 
 export interface ListPausesOptions extends ListOptions {
   where?: ListSubscriptionItemPausesQueryVariables["where"];
   orderBy?: ListSubscriptionItemPausesQueryVariables["orderBy"];
 }
 
-const toFilters = (options: FindSubscriptionItemOptions) => {
+const toFilters = (
+  options: SubscriptionItemFilter & { where?: SubscriptionItemBoolExp },
+) => {
   const filters: NonNullable<SubscriptionItemBoolExp>[] = [];
   if (options.externalId !== undefined) {
     filters.push({ externalId: { _eq: options.externalId } });
@@ -89,8 +126,40 @@ const toFilters = (options: FindSubscriptionItemOptions) => {
   if (options.subscriptionId !== undefined) {
     filters.push({ subscriptionId: { _eq: options.subscriptionId } });
   }
+  if (options.externalProductIds !== undefined) {
+    filters.push({ externalProductId: { _in: options.externalProductIds } });
+  }
+  if (options.excludeExternalProductIds !== undefined) {
+    filters.push({ externalProductId: { _nin: options.excludeExternalProductIds } });
+  }
   if (options.where) filters.push(options.where);
   return filters;
+};
+
+/** Separates the filters from whatever else the options carry. */
+const splitFilters = <
+  T extends SubscriptionItemFilter & { where?: SubscriptionItemBoolExp },
+>(
+  options: T,
+) => {
+  const {
+    externalId,
+    subscriptionId,
+    externalProductIds,
+    excludeExternalProductIds,
+    where,
+    ...rest
+  } = options;
+  return {
+    filters: toFilters({
+      externalId,
+      subscriptionId,
+      externalProductIds,
+      excludeExternalProductIds,
+      where,
+    }),
+    rest,
+  };
 };
 
 const createPausesResource = (execute: GraphqlExecutor) => ({
@@ -137,10 +206,11 @@ const createItemsResource = (execute: GraphqlExecutor) => {
   const list = async (
     options: ListSubscriptionItemsOptions = {},
   ): Promise<SubscriptionItemFieldsFragment[]> => {
-    const { where, orderBy, limit, offset, ...request } = options;
+    const { filters, rest } = splitFilters(options);
+    const { orderBy, limit, offset, ...request } = rest;
     const { subscriptionItem } = await execute(
       ListSubscriptionItemsDocument,
-      { where, orderBy, limit, offset },
+      { where: { _and: filters }, orderBy, limit, offset },
       request,
     );
     return subscriptionItem;
@@ -180,10 +250,10 @@ const createItemsResource = (execute: GraphqlExecutor) => {
     findActive: async (
       options: FindSubscriptionItemOptions = {},
     ): Promise<SubscriptionItemWithPauses | null> => {
-      const { externalId, subscriptionId, where, ...request } = options;
+      const { filters, rest: request } = splitFilters(options);
       const { subscriptionItem } = await execute(
         FindActiveSubscriptionItemDocument,
-        { and: toFilters({ externalId, subscriptionId, where }) },
+        { and: filters },
         request,
       );
       return subscriptionItem[0] ?? null;
@@ -191,12 +261,13 @@ const createItemsResource = (execute: GraphqlExecutor) => {
 
     /** The item that has not started yet. `null` when there is none. */
     findScheduled: async (
-      options: FindSubscriptionItemOptions = {},
+      options: FindScheduledSubscriptionItemOptions = {},
     ): Promise<SubscriptionItemWithPauses | null> => {
-      const { externalId, subscriptionId, where, ...request } = options;
+      const { pick, ...find } = options;
+      const { filters, rest: request } = splitFilters(find);
       const { subscriptionItem } = await execute(
         FindScheduledSubscriptionItemDocument,
-        { and: toFilters({ externalId, subscriptionId, where }) },
+        { and: filters, startsAtOrder: pick === "latest" ? "DESC" : "ASC" },
         request,
       );
       return subscriptionItem[0] ?? null;
@@ -233,10 +304,45 @@ const createItemsResource = (execute: GraphqlExecutor) => {
     },
 
     /**
+     * Ends the matching items that have not ended yet, as of now unless a date
+     * is given, and returns how many changed. Items that already ended keep
+     * their date. Retryable for the same reason as `setEndsAt`.
+     */
+    end: async (
+      filter: EndSubscriptionItemsFilter,
+      endsAt?: string,
+      options?: RequestOptions,
+    ): Promise<number> => {
+      const { onlyWithoutEndDate, ...named } = filter;
+      // A key that is there but `undefined` would drop out of the filter, and
+      // "this device's items" would become "every item of the subscription".
+      const lost = Object.entries(named).find(([, value]) => value === undefined);
+      if (lost || (!named.externalId && !named.subscriptionId)) {
+        throw new PaycadooConfigError(
+          lost
+            ? `subscriptions.items.end got no value for ${lost[0]}`
+            : "subscriptions.items.end needs an externalId or a subscriptionId",
+        );
+      }
+
+      const and = toFilters(named);
+      if (onlyWithoutEndDate) and.push({ endsAt: { _isNull: true } });
+      const { updateSubscriptionItem } = await execute(
+        EndOpenSubscriptionItemsDocument,
+        // Left out rather than `undefined`, so the server's `"now()"` applies.
+        endsAt === undefined ? { and } : { and, endsAt },
+        withRetryStance(SAFE_TO_RETRY, options),
+      );
+      return updateSubscriptionItem?.affectedRows ?? 0;
+    },
+
+    /**
      * Ends every item matching the filter, defaulting to "as of now".
      *
      * This is an `UPDATE` of `endsAt`, not a `DELETE` — the rows stay, and past
      * billing keeps its history. Retryable for the same reason as `setEndsAt`.
+     *
+     * @deprecated Takes a raw Hasura filter, which goes away with Hasura. Use `end`.
      */
     endMany: async (
       where: NonNullable<SubscriptionItemBoolExp>,

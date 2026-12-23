@@ -33,6 +33,38 @@ query FindOrderByIdOrMerchantId($ids: [uuid!]!, $merchantId: String!) {
   }
 }
 
+# Every order that belongs to one invoice, under the three conventions the data
+# holds: the order's own id, `merchantId`, and `<invoice>/<closed order>` for the
+# order that replaced a refunded or expired one. `$invoiceId: uuid!` also keeps
+# anything that is not a UUID out of the regex.
+query ListOrdersForInvoice(
+  $invoiceId: uuid!
+  $merchantId: String!
+  $successorMerchantId: String!
+  $and: [OrderBoolExp!]!
+) {
+  order(
+    where: {
+      _and: [
+        {
+          _or: [
+            { id: { _eq: $invoiceId } }
+            { merchantId: { _eq: $merchantId } }
+            { merchantId: { _regex: $successorMerchantId } }
+          ]
+        }
+        { _and: $and }
+      ]
+    }
+    orderBy: { createdAt: DESC }
+  ) {
+    ...OrderFields
+    payments {
+      ...PaymentFields
+    }
+  }
+}
+
 query GetOrderPaywallUrl($orderId: uuid!, $paywall: PaywallOptions) {
   generateOrderPaywallUrl(orderId: $orderId, paywall: $paywall) {
     url
@@ -43,6 +75,18 @@ mutation CreateOrder($input: CreateOrderInput!) {
   createOrder(input: $input) {
     orderId
     paywallUrl
+  }
+}
+
+mutation InsertOrder($object: OrderInsertInput!) {
+  insertOrderOne(object: $object) {
+    id
+  }
+}
+
+mutation FillEmptyOrderTitles($updates: [OrderUpdates!]!) {
+  updateOrderMany(updates: $updates) {
+    affectedRows
   }
 }
 

@@ -83,7 +83,10 @@ query FindActiveSubscriptionItem($and: [SubscriptionItemBoolExp!]!) {
   }
 }
 
-query FindScheduledSubscriptionItem($and: [SubscriptionItemBoolExp!]!) {
+query FindScheduledSubscriptionItem(
+  $and: [SubscriptionItemBoolExp!]!
+  $startsAtOrder: OrderBy = ASC
+) {
   subscriptionItem(
     where: {
       _and: [
@@ -92,7 +95,7 @@ query FindScheduledSubscriptionItem($and: [SubscriptionItemBoolExp!]!) {
         { _and: $and }
       ]
     }
-    orderBy: { startsAt: ASC }
+    orderBy: { startsAt: $startsAtOrder }
     limit: 1
   ) {
     ...SubscriptionItemDetail
@@ -122,6 +125,24 @@ mutation EndSubscriptionItems(
   $endsAt: timestamptz = "now()"
 ) {
   updateSubscriptionItem(where: $where, _set: { endsAt: $endsAt }) {
+    affectedRows
+  }
+}
+
+# Items that already ended are left alone, so past billing keeps its dates.
+mutation EndOpenSubscriptionItems(
+  $and: [SubscriptionItemBoolExp!]!
+  $endsAt: timestamptz = "now()"
+) {
+  updateSubscriptionItem(
+    where: {
+      _and: [
+        { _or: [{ endsAt: { _isNull: true } }, { endsAt: { _gt: "now()" } }] }
+        { _and: $and }
+      ]
+    }
+    _set: { endsAt: $endsAt }
+  ) {
     affectedRows
   }
 }

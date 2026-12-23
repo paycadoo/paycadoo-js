@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { PaycadooConfigError } from "../errors.js";
 import { createExecutorSpy } from "../testing/executorSpy.js";
 import { createSubscriptionsResource } from "./subscriptions.js";
 
@@ -70,6 +71,91 @@ describe("subscriptions", () => {
       expect(spy.callTo("FindScheduledSubscriptionItem")[0]?.document).toContain(
         'startsAt: {_gt: "now()"}',
       );
+    });
+  });
+
+  describe("named filters", () => {
+    it("should filter by product without a Hasura filter from the caller", async () => {
+      const spy = createExecutorSpy(() => ({ subscriptionItem: [] }));
+      const { items } = createSubscriptionsResource(spy.execute);
+
+      await items.findActive({ externalId: "device-1", excludeExternalProductIds: ["gsm"] });
+      await items.list({ externalProductIds: ["gsm"], limit: 5, timeoutMs: 100 });
+
+      expect(spy.calls[0]?.variables).toEqual({
+        and: [
+          { externalId: { _eq: "device-1" } },
+          { externalProductId: { _nin: ["gsm"] } },
+        ],
+      });
+      expect(spy.calls[1]?.variables).toMatchObject({
+        where: { _and: [{ externalProductId: { _in: ["gsm"] } }] },
+        limit: 5,
+      });
+      expect(spy.calls[1]?.options).toEqual({ timeoutMs: 100 });
+    });
+
+    it("should return the earliest scheduled item unless asked for the latest", async () => {
+      const spy = createExecutorSpy(() => ({ subscriptionItem: [] }));
+      const { items } = createSubscriptionsResource(spy.execute);
+
+      await items.findScheduled({ externalId: "device-1" });
+      await items.findScheduled({ externalId: "device-1", pick: "latest" });
+
+      expect(spy.calls[0]?.variables).toMatchObject({ startsAtOrder: "ASC" });
+      expect(spy.calls[1]?.variables).toMatchObject({ startsAtOrder: "DESC" });
+      expect(spy.calls[1]?.document).toContain("orderBy: {startsAt: $startsAtOrder}");
+    });
+  });
+
+  describe("items.end", () => {
+    it("should end only items that have not ended, on the server's clock", async () => {
+      const spy = createExecutorSpy(() => ({ updateSubscriptionItem: { affectedRows: 2 } }));
+
+      const ended = await createSubscriptionsResource(spy.execute).items.end({
+        externalId: "device-1",
+        subscriptionId: "sub-1",
+      });
+
+      const [call] = spy.callTo("EndOpenSubscriptionItems");
+      expect(ended).toBe(2);
+      expect(call?.document).toContain('$endsAt: timestamptz = "now()"');
+      expect(call?.document).toContain('_or: [{endsAt: {_isNull: true}}, {endsAt: {_gt: "now()"}}]');
+      expect(call?.variables).toEqual({
+        and: [{ externalId: { _eq: "device-1" } }, { subscriptionId: { _eq: "sub-1" } }],
+      });
+      expect(call?.options).toMatchObject({ idempotent: true });
+    });
+
+    it("should leave items with a planned end alone when asked", async () => {
+      const spy = createExecutorSpy(() => ({ updateSubscriptionItem: { affectedRows: 1 } }));
+
+      await createSubscriptionsResource(spy.execute).items.end(
+        { externalId: "device-1", externalProductIds: ["gsm"], onlyWithoutEndDate: true },
+        "2026-12-31T00:00:00Z",
+      );
+
+      expect(spy.calls[0]?.variables).toEqual({
+        and: [
+          { externalId: { _eq: "device-1" } },
+          { externalProductId: { _in: ["gsm"] } },
+          { endsAt: { _isNull: true } },
+        ],
+        endsAt: "2026-12-31T00:00:00Z",
+      });
+    });
+
+    it.each([
+      ["nothing", {}],
+      ["only a product", { externalProductIds: ["gsm"] }],
+      ["a device id that got lost", { externalId: undefined, subscriptionId: "sub-1" }],
+    ])("should refuse a filter with %s and send nothing", async (_name, filter) => {
+      const spy = createExecutorSpy();
+
+      await expect(
+        createSubscriptionsResource(spy.execute).items.end(filter as never),
+      ).rejects.toThrow(PaycadooConfigError);
+      expect(spy.calls).toHaveLength(0);
     });
   });
 

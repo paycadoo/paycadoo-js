@@ -112,7 +112,10 @@ const { orderId, paywallUrl } = await paycadoo.orders.create({
 | `orders.listAll(options?)` | Async generator over every page |
 | `orders.findByMerchantId(merchantId, options?)` | Lookup by your own key; `null` when absent |
 | `orders.findByIdOrMerchantId(identifier, options?)` | Lookup under either convention in one query |
+| `orders.listForInvoice(invoiceId, options?)` | Every order of one invoice with its payments, newest first; `onlyWithPayments` narrows it |
 | `orders.create(input, options?)` | Creates an order. **Never retried** |
+| `orders.createWithId(input, options?)` | Creates an order under an id you choose, for an existing customer. **Never retried** |
+| `orders.fillEmptyTitles(orders, options?)` | Sets titles on orders that have none; returns rows changed. Retryable |
 | `orders.createIdempotent(input, options?)` | Creates, or recovers the one that already exists |
 | `orders.cancel(id, options?)` | Cancels. Retryable |
 | `orders.paywallUrl(orderId, paywall?, options?)` | Paywall link for an existing order |
@@ -136,6 +139,20 @@ It recovers after **any** failure, not just that code. A timeout that fires *aft
 written the order gives you a transport error, never a domain code — so recovery keyed on the code
 alone would create a duplicate exactly in the case that matters. If no order exists under that
 `merchantId`, the original error is rethrown untouched.
+
+### Orders of one invoice
+
+An invoice can end up with several orders: when one is refunded or expires, the next one is created
+under `merchantId` `<invoice id>/<closed order id>`. `listForInvoice` finds them all, along with an
+order whose own `id` or `merchantId` is the invoice id:
+
+```ts
+const orders = await paycadoo.orders.listForInvoice(invoice.id);
+const refundable = await paycadoo.orders.listForInvoice(invoice.id, { onlyWithPayments: true });
+```
+
+`payments` holds every attempt, rejected ones included. Which order counts as the current one is your
+policy, so the SDK does not pick.
 
 ## Payments
 
@@ -222,40 +239,50 @@ which item moved, which is exactly the question you have when a bill changes.
 | `items.get(id, options?)` | One item with product and prices; `null` when absent |
 | `items.list(options?)` / `items.listAll(options?)` | One page / every page |
 | `items.findActive(options?)` | The item running now, with its future pauses; `null` when none |
-| `items.findScheduled(options?)` | The item that has not started yet; `null` when none |
+| `items.findScheduled(options?)` | The item that has not started yet; `null` when none. `pick: "latest"` when several are planned |
 | `items.insert(object, options?)` | Adds an item, prices nested. **Never retried** |
 | `items.setEndsAt(id, endsAt, options?)` | Sets one item's end date. Retryable |
-| `items.endMany(where, endsAt?, options?)` | Ends every matching item; returns rows changed. Retryable |
+| `items.end(filter, endsAt?, options?)` | Ends matching items that are still open; returns rows changed. Retryable |
+| `items.endMany(where, endsAt?, options?)` | **Deprecated**, takes a raw Hasura filter. Use `end` |
 | `items.edit(id, input, options?)` | Renames / reprices one item. **Never retried** |
 | `items.updatePricesByProduct(input, options?)` | Reprices every item of one product from a date |
 | `items.pauses.list / insert / delete` | Pause windows on an item |
 
-**`endMany` ends items; it does not delete them.** It is an `UPDATE` of `endsAt`, so past billing
-keeps its history:
+**`end` ends items; it does not delete them.** It is an `UPDATE` of `endsAt`, so past billing keeps
+its history, and an item that already ended keeps its date:
 
 ```ts
-const ended = await paycadoo.subscriptions.items.endMany({
-  externalId: { _eq: device.id },
-  endsAt: { _isNull: true },
+const ended = await paycadoo.subscriptions.items.end({
+  externalId: device.id,
+  externalProductIds: ["gsm"],
+  onlyWithoutEndDate: true, // leave items with a planned end as they are
 }); // → number of rows changed
 ```
 
+The filter needs an `externalId` or a `subscriptionId`, and a key passed as `undefined` throws before
+anything is sent, so a lost id cannot end more than you meant.
+
 Called without a date it leaves `endsAt` to the document's own `"now()"` literal, which **Postgres**
-evaluates. The same literal drives `findActive` and `findScheduled`. That is deliberate: a consumer
+evaluates. The same literal drives `endMany`, `findActive` and `findScheduled`. That is deliberate: a consumer
 with a skewed clock can never disagree with the server about whether a subscription is running.
 
-> `"now()"` is a Hasura-ism and will not survive the move off Hasura. When that lands, these four
+> `"now()"` is a Hasura-ism and will not survive the move off Hasura. When that lands, these
 > operations need a server-side clock again — not a `new Date()` on the client.
 
-`findActive` and `findScheduled` take your own key plus an optional extra filter, and the filter is
-closed **last** so the SDK's date conditions can never be widened by it:
+`list`, `listAll`, `findActive`, `findScheduled` and `end` share the same named filters: `externalId`,
+`subscriptionId`, `externalProductIds` and `excludeExternalProductIds`. All of them must match:
 
 ```ts
 const item = await paycadoo.subscriptions.items.findActive({
   externalId: device.id,
-  where: { externalProductId: { _neq: "gsm" } }, // your policy, not Paycadoo's
+  excludeExternalProductIds: ["gsm"], // your policy, not Paycadoo's
 });
 ```
+
+Every method but `end` still takes a raw `where`. Prefer the named filters: `where` has Hasura's shape
+and will not survive the move to REST.
+
+> The API key only sees items that have not ended, so a list never contains past ones.
 
 Business rules like that belong to you. The SDK gives you the filter arguments; the constants stay in
 your own code.
@@ -273,11 +300,13 @@ const products = await paycadoo.products.list({
   externalIds: ["0", "1", "2", "3"],      // keep only these
   excludeExternalIds: ["gsm"],            // drop these
   includeDeleted: false,                  // the default
-  where: { currency: { _eq: "PLN" } },     // closed last
+  sortBy: "name",
+  where: { currency: { _eq: "PLN" } },     // raw Hasura filter, prefer the named ones
 });
 ```
 
-Soft-deleted products are filtered out unless you ask for them.
+Lists and `getByExternalId` filter out soft-deleted products unless you ask for them. `get` returns
+them too, so check `deletedAt`.
 
 ## Vouchers
 

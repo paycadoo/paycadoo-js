@@ -28,6 +28,108 @@ describe("orders", () => {
     });
   });
 
+  describe("listForInvoice", () => {
+    it("should match the invoice's own id, its merchantId and a successor order", async () => {
+      const orders = [anOrder({ payments: [] }), anOrder({ id: "older", payments: [] })];
+      const spy = createExecutorSpy(() => ({ order: orders }));
+
+      await expect(
+        createOrdersResource(spy.execute).listForInvoice(ORDER_ID),
+      ).resolves.toEqual(orders);
+
+      const [call] = spy.callTo("ListOrdersForInvoice");
+      const { successorMerchantId, ...variables } = call?.variables as {
+        successorMerchantId: string;
+      };
+      expect(variables).toEqual({ invoiceId: ORDER_ID, merchantId: ORDER_ID, and: [] });
+      const successor = new RegExp(successorMerchantId);
+      expect(successor.test(`${ORDER_ID}/${ORDER_ID}`)).toBe(true);
+      expect(successor.test(`${ORDER_ID}/note`)).toBe(false);
+      expect(successor.test(ORDER_ID)).toBe(false);
+      expect(call?.document).toContain("orderBy: {createdAt: DESC}");
+      expect(call?.document).not.toContain("limit");
+    });
+
+    it("should narrow to orders with money on them when asked", async () => {
+      const spy = createExecutorSpy(() => ({ order: [] }));
+
+      await createOrdersResource(spy.execute).listForInvoice(ORDER_ID, {
+        onlyWithPayments: true,
+      });
+
+      expect(spy.calls[0]?.variables).toMatchObject({
+        and: [
+          {
+            _or: [
+              { status: { _eq: "PAID" } },
+              { payments: { status: { _in: ["PAID", "PENDING"] } } },
+            ],
+          },
+        ],
+      });
+      expect(spy.calls[0]?.options).toEqual({});
+    });
+  });
+
+  describe("createWithId", () => {
+    it("should insert the order under the given id, never retried", async () => {
+      const spy = createExecutorSpy(() => ({ insertOrderOne: { id: ORDER_ID } }));
+      const items = [{ name: "Invoice 1", price: 12_300, qty: 1 }];
+      const order = {
+        id: ORDER_ID,
+        customerId: "customer-1",
+        title: "Invoice 1",
+        price: 12_300,
+        currency: "PLN" as const,
+        webhookUrl: "https://example.com/webhooks/pay",
+      };
+
+      await createOrdersResource(spy.execute).createWithId({ ...order, items });
+
+      expect(spy.calls[0]?.variables).toEqual({
+        object: { ...order, items: { data: items } },
+      });
+      expect(spy.calls[0]?.options).toMatchObject({ idempotent: false });
+    });
+  });
+
+  describe("fillEmptyTitles", () => {
+    it("should touch only orders without a title and sum the changed rows", async () => {
+      const spy = createExecutorSpy(() => ({
+        updateOrderMany: [{ affectedRows: 1 }, { affectedRows: 0 }, null],
+      }));
+
+      const changed = await createOrdersResource(spy.execute).fillEmptyTitles([
+        { id: "o1", title: "FV 1" },
+        { id: "o2", title: "FV 2" },
+        { id: "o3", title: "FV 3" },
+      ]);
+
+      expect(changed).toBe(1);
+      expect(spy.calls[0]?.variables).toMatchObject({
+        updates: [
+          {
+            where: {
+              id: { _eq: "o1" },
+              _or: [{ title: { _isNull: true } }, { title: { _regex: "^\\s*$" } }],
+            },
+            _set: { title: "FV 1" },
+          },
+          { _set: { title: "FV 2" } },
+          { _set: { title: "FV 3" } },
+        ],
+      });
+      expect(spy.calls[0]?.options).toMatchObject({ idempotent: true });
+    });
+
+    it("should not call the API for an empty list", async () => {
+      const spy = createExecutorSpy();
+
+      await expect(createOrdersResource(spy.execute).fillEmptyTitles([])).resolves.toBe(0);
+      expect(spy.calls).toHaveLength(0);
+    });
+  });
+
   describe("findByIdOrMerchantId", () => {
     it("should send the identifier in both branches of the _or when it is a uuid", async () => {
       const spy = createExecutorSpy(() => ({ order: [anOrder()] }));

@@ -37,9 +37,12 @@ export type {
 
 export type {
   CreateOrderResult,
+  CreateOrderWithIdInput,
   IdempotentOrderResult,
   ListAllOrdersOptions,
+  ListInvoiceOrdersOptions,
   ListOrdersOptions,
+  OrderWithPayments,
   OrdersResource,
 } from "./resources/orders.js";
 export type {
@@ -63,6 +66,8 @@ export type {
 } from "./resources/products.js";
 export type { ListRefundsOptions, RefundsResource } from "./resources/refunds.js";
 export type {
+  EndSubscriptionItemsFilter,
+  FindScheduledSubscriptionItemOptions,
   FindSubscriptionItemOptions,
   ListAllSubscriptionItemsOptions,
   ListPausesOptions,
@@ -70,6 +75,7 @@ export type {
   ListSubscriptionsOptions,
   SubscriptionDetail,
   SubscriptionItemDetail,
+  SubscriptionItemFilter,
   SubscriptionItemWithPauses,
   SubscriptionPrice,
   SubscriptionsResource,

@@ -1,5 +1,4 @@
 import {
-  GetProductByExternalIdDocument,
   GetProductDocument,
   ListProductsDocument,
   type ListProductsQueryVariables,
@@ -17,7 +16,9 @@ export interface ProductFilter {
   excludeExternalIds?: string[];
   /** Include soft-deleted products. Off by default. */
   includeDeleted?: boolean;
-  /** Extra Hasura filter, applied last. */
+  /** Sort by name, ascending. Ignored when `orderBy` is given. */
+  sortBy?: "name";
+  /** Extra Hasura filter, applied last. Prefer the named filters. */
   where?: ProductBoolExp;
   orderBy?: ListProductsQueryVariables["orderBy"];
 }
@@ -25,14 +26,16 @@ export interface ProductFilter {
 export interface ListProductsOptions extends ListOptions, ProductFilter {}
 export interface ListAllProductsOptions extends ListAllOptions, ProductFilter {}
 
-const toVariables = (filter: ProductFilter) => ({
-  externalIds: filter.externalIds,
-  excludeExternalIds: filter.excludeExternalIds,
-  // `null` removes the condition; `true` keeps only rows with no `deletedAt`.
-  notDeleted: filter.includeDeleted ? null : true,
-  and: filter.where ? [filter.where] : [],
-  orderBy: filter.orderBy,
-});
+const toConditions = (filter: ProductFilter): ProductBoolExp[] => {
+  const conditions: ProductBoolExp[] = [];
+  if (filter.externalIds) conditions.push({ externalId: { _in: filter.externalIds } });
+  if (filter.excludeExternalIds) {
+    conditions.push({ externalId: { _nin: filter.excludeExternalIds } });
+  }
+  if (!filter.includeDeleted) conditions.push({ deletedAt: { _isNull: true } });
+  if (filter.where) conditions.push(filter.where);
+  return conditions;
+};
 
 export const createProductsResource = (execute: GraphqlExecutor) => {
   const list = async (
@@ -42,6 +45,7 @@ export const createProductsResource = (execute: GraphqlExecutor) => {
       externalIds,
       excludeExternalIds,
       includeDeleted,
+      sortBy,
       where,
       orderBy,
       limit,
@@ -51,7 +55,8 @@ export const createProductsResource = (execute: GraphqlExecutor) => {
     const { product } = await execute(
       ListProductsDocument,
       {
-        ...toVariables({ externalIds, excludeExternalIds, includeDeleted, where, orderBy }),
+        and: toConditions({ externalIds, excludeExternalIds, includeDeleted, where }),
+        orderBy: orderBy ?? (sortBy === "name" ? { name: "ASC" } : undefined),
         limit,
         offset,
       },
@@ -74,13 +79,8 @@ export const createProductsResource = (execute: GraphqlExecutor) => {
       externalId: string,
       options: RequestOptions & { includeDeleted?: boolean } = {},
     ): Promise<ProductFieldsFragment | null> => {
-      const { includeDeleted, ...request } = options;
-      const { product } = await execute(
-        GetProductByExternalIdDocument,
-        { externalId, notDeleted: includeDeleted ? null : true },
-        request,
-      );
-      return product[0] ?? null;
+      const [product] = await list({ ...options, externalIds: [externalId], limit: 1 });
+      return product ?? null;
     },
 
     list,

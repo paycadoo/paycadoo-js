@@ -1,4 +1,3 @@
-import { PaycadooPingDocument } from "./generated/graphql.js";
 import { createOrdersResource, type OrdersResource } from "./resources/orders.js";
 import {
   createExchangeResource,
@@ -15,6 +14,8 @@ import {
 } from "./resources/subscriptions.js";
 import { createVouchersResource, type VouchersResource } from "./resources/vouchers.js";
 import { createExecutor } from "./transport/execute.js";
+import { createSender } from "./transport/http.js";
+import { createRestExecutor, type RestExecutor } from "./transport/rest.js";
 import type { TypedDocumentString } from "./graphql/TypedDocumentString.js";
 import type {
   GraphqlExecutor,
@@ -52,34 +53,40 @@ export interface PaycadooClient {
   ): Promise<TResult>;
 
   /**
-   * One round-trip that touches no table. Resolves when the endpoint answers
+   * One round-trip that changes nothing. Resolves when the endpoint answers
    * and accepts the API key; throws the same typed errors as any other call.
    */
   ping(options?: RequestOptions): Promise<true>;
 
-  /** The executor the resources are built on. Handy for custom resources. */
+  /** Calls a REST path this package does not wrap, with the same deadlines and errors. */
+  readonly rest: RestExecutor;
+
+  /** The GraphQL executor behind `raw`. Goes away together with the GraphQL API. */
   readonly execute: GraphqlExecutor;
 }
 
 export const createPaycadooClient = (
   options: PaycadooClientOptions,
 ): PaycadooClient => {
-  const execute = createExecutor(options);
+  const send = createSender(options);
+  const execute = createExecutor(options, send);
+  const rest = createRestExecutor(options, send);
 
   return {
-    orders: createOrdersResource(execute),
-    payments: createPaymentsResource(execute),
+    orders: createOrdersResource(execute, rest),
+    payments: createPaymentsResource(execute, rest),
     refunds: createRefundsResource(execute),
-    subscriptions: createSubscriptionsResource(execute),
-    products: createProductsResource(execute),
-    vouchers: createVouchersResource(execute),
+    subscriptions: createSubscriptionsResource(execute, rest),
+    products: createProductsResource(rest),
+    vouchers: createVouchersResource(execute, rest),
     paywall: createPaywallResource(execute),
     exchange: createExchangeResource(execute),
     raw: execute as PaycadooClient["raw"],
     ping: async (options?: RequestOptions) => {
-      await execute(PaycadooPingDocument, undefined, options);
+      await rest({ method: "GET", path: "/v1/me" }, options);
       return true as const;
     },
+    rest,
     execute,
   };
 };

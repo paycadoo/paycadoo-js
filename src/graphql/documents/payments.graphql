@@ -1,9 +1,3 @@
-query GetPayment($id: uuid!) {
-  paymentByPk(id: $id) {
-    ...PaymentWithRefunds
-  }
-}
-
 query ListPayments(
   $where: PaymentBoolExp
   $limit: Int
@@ -43,26 +37,9 @@ mutation CreatePayment($input: CreatePaymentInput!) {
   }
 }
 
-mutation CreateManualPayment($input: CreateManualPaymentInput!) {
-  createManualPayment(input: $input) {
-    paymentId
-    payment {
-      ...PaymentFields
-    }
-  }
-}
-
 mutation ForceRefreshPayment($paymentId: uuid!) {
   forceRefreshPayment(paymentId: $paymentId) {
     paymentId
   }
 }
 
-mutation RefundPayment($input: RefundPaymentInput!) {
-  refundPayment(input: $input) {
-    refundId
-    refund {
-      ...RefundFields
-    }
-  }
-}

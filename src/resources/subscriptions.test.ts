@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { PaycadooConfigError } from "../errors.js";
+import { PaycadooConfigError, PaycadooHttpError } from "../errors.js";
 import { createExecutorSpy } from "../testing/executorSpy.js";
+import { createRestSpy, type RestCall } from "../testing/restSpy.js";
 import { createSubscriptionsResource } from "./subscriptions.js";
 
 const ITEM_ID = "11112222-3333-4444-8555-666677778888";
+const DATE = "2026-12-31T00:00:00Z";
 
 const anItem = (overrides: Record<string, unknown> = {}) => ({
   id: ITEM_ID,
@@ -14,229 +16,206 @@ const anItem = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+const overRest = (handler?: (call: RestCall) => unknown) => {
+  const spy = createRestSpy(handler);
+  const graphql = createExecutorSpy(() => new Error("GraphQL was not expected"));
+  return { spy, subscriptions: createSubscriptionsResource(graphql.execute, spy.rest) };
+};
+
+const missing = (code: string) => () =>
+  new PaycadooHttpError(404, "Not Found", undefined, { code });
+
 describe("subscriptions", () => {
-  describe("items.findActive", () => {
-    it("should ask for an item started in the past and not yet ended, with its future pauses", async () => {
-      const spy = createExecutorSpy(() => ({
-        subscriptionItem: [anItem({ pauses: [{ id: "p1" }] })],
-      }));
+  it("should return null for a subscription that does not exist", async () => {
+    const { subscriptions } = overRest(missing("SUBSCRIPTION_NOT_FOUND"));
 
-      const item = await createSubscriptionsResource(spy.execute).items.findActive({
-        externalId: "device-1",
-      });
+    await expect(subscriptions.get("s1")).resolves.toBeNull();
+  });
 
-      const [call] = spy.callTo("FindActiveSubscriptionItem");
-      expect(call?.document).toContain('startsAt: {_lt: "now()"}');
-      expect(call?.document).toContain('_or: [{endsAt: {_isNull: true}}, {endsAt: {_gt: "now()"}}]');
-      expect(call?.document).toContain('pauses(where: {startsAt: {_gt: "now()"}}');
-      expect(call?.variables).toEqual({ and: [{ externalId: { _eq: "device-1" } }] });
-      expect(item?.pauses).toEqual([{ id: "p1" }]);
+  it("should never retry creating a subscription", async () => {
+    const { spy, subscriptions } = overRest(() => ({ id: "s1" }));
+
+    await expect(subscriptions.create({} as never)).resolves.toEqual({ id: "s1" });
+    expect(spy.calls[0]).toMatchObject({
+      method: "POST",
+      path: "/v2/subscriptions",
+      options: { idempotent: false },
     });
+  });
 
-    it("should return null when only a future item exists", async () => {
-      const spy = createExecutorSpy(() => ({ subscriptionItem: [] }));
+  it("should return the per-item breakdown alongside the sum, retrying if needed", async () => {
+    const price = { sum: 4_900, items: [{ id: ITEM_ID, price: 4_900 }] };
+    const { spy, subscriptions } = overRest(() => price);
+
+    await expect(subscriptions.calculatePrice({} as never)).resolves.toEqual(price);
+    expect(spy.calls[0]).toMatchObject({
+      path: "/v2/subscriptions/price",
+      options: { idempotent: true },
+    });
+  });
+
+  describe("reading items", () => {
+    it("should list with every named filter and no state", async () => {
+      const { spy, subscriptions } = overRest(() => ({ data: [anItem()] }));
 
       await expect(
-        createSubscriptionsResource(spy.execute).items.findActive({ externalId: "device-1" }),
-      ).resolves.toBeNull();
+        subscriptions.items.list({
+          externalId: "device-1",
+          subscriptionId: "s1",
+          externalProductIds: ["1", "2"],
+          excludeExternalProductIds: ["gsm"],
+          timeoutMs: 5,
+        }),
+      ).resolves.toEqual([anItem()]);
+      expect(spy.calls[0]).toMatchObject({
+        path: "/v2/subscription-items",
+        options: { timeoutMs: 5 },
+      });
+      expect(spy.calls[0]?.query).toEqual({
+        externalId: "device-1",
+        subscriptionId: "s1",
+        externalProductId: ["1", "2"],
+        excludeExternalProductId: ["gsm"],
+        state: undefined,
+      });
     });
 
-    it("should close the caller's own filter last", async () => {
-      const spy = createExecutorSpy(() => ({ subscriptionItem: [] }));
+    it("should return nothing for an empty list of products instead of every item", async () => {
+      const { spy, subscriptions } = overRest(() => ({ data: [anItem()] }));
 
-      await createSubscriptionsResource(spy.execute).items.findActive({
-        externalId: "device-1",
-        subscriptionId: "sub-1",
-        where: { externalProductId: { _neq: "gsm" } } as never,
-      });
+      await expect(
+        subscriptions.items.list({ externalId: "device-1", externalProductIds: [] }),
+      ).resolves.toEqual([]);
+      expect(spy.calls).toHaveLength(0);
+    });
 
-      expect(spy.callTo("FindActiveSubscriptionItem")[0]?.variables).toEqual({
-        and: [
-          { externalId: { _eq: "device-1" } },
-          { subscriptionId: { _eq: "sub-1" } },
-          { externalProductId: { _neq: "gsm" } },
-        ],
-      });
+    it("should take the first active item", async () => {
+      const { spy, subscriptions } = overRest(() => ({
+        data: [anItem({ id: "newest" }), anItem({ id: "older" })],
+      }));
+
+      const item = await subscriptions.items.findActive({ externalId: "device-1" });
+
+      expect(item?.id).toBe("newest");
+      expect(spy.calls[0]?.query).toMatchObject({ state: "active" });
+    });
+
+    it.each([
+      [undefined, "first"],
+      ["earliest", "first"],
+      ["latest", "last"],
+    ] as const)("should pick the scheduled item for %s", async (pick, id) => {
+      const { spy, subscriptions } = overRest(() => ({
+        data: [anItem({ id: "first" }), anItem({ id: "middle" }), anItem({ id: "last" })],
+      }));
+
+      const item = await subscriptions.items.findScheduled({ externalId: "device-1", pick });
+
+      expect(item?.id).toBe(id);
+      expect(spy.calls[0]?.query).toMatchObject({ state: "scheduled" });
+      expect(spy.calls[0]?.options).toEqual({});
+    });
+
+    it("should return null when nothing matches", async () => {
+      const { subscriptions } = overRest(() => ({ data: [] }));
+
+      await expect(subscriptions.items.findActive()).resolves.toBeNull();
+      await expect(subscriptions.items.findScheduled({ pick: "latest" })).resolves.toBeNull();
     });
   });
 
-  describe("items.findScheduled", () => {
-    it("should ask for an item that has not started yet", async () => {
-      const spy = createExecutorSpy(() => ({ subscriptionItem: [anItem()] }));
+  describe("items.insert", () => {
+    it("should put the subscription in the path, never retried", async () => {
+      const { spy, subscriptions } = overRest(() => anItem());
 
-      await createSubscriptionsResource(spy.execute).items.findScheduled({
-        externalId: "device-1",
+      await subscriptions.items.insert({ subscriptionId: "s1", name: "Device" } as never);
+
+      expect(spy.calls[0]).toMatchObject({
+        method: "POST",
+        path: "/v2/subscriptions/{id}/items",
+        params: { id: "s1" },
+        options: { idempotent: false },
       });
-
-      expect(spy.callTo("FindScheduledSubscriptionItem")[0]?.document).toContain(
-        'startsAt: {_gt: "now()"}',
-      );
+      expect(spy.calls[0]?.body).toEqual({ name: "Device" });
     });
   });
 
-  describe("named filters", () => {
-    it("should filter by product without a Hasura filter from the caller", async () => {
-      const spy = createExecutorSpy(() => ({ subscriptionItem: [] }));
-      const { items } = createSubscriptionsResource(spy.execute);
+  describe("items.setEndsAt", () => {
+    it("should send null to clear the date, and may be retried", async () => {
+      const { spy, subscriptions } = overRest(() => anItem());
 
-      await items.findActive({ externalId: "device-1", excludeExternalProductIds: ["gsm"] });
-      await items.list({ externalProductIds: ["gsm"], limit: 5, timeoutMs: 100 });
+      await subscriptions.items.setEndsAt(ITEM_ID, null);
 
-      expect(spy.calls[0]?.variables).toEqual({
-        and: [
-          { externalId: { _eq: "device-1" } },
-          { externalProductId: { _nin: ["gsm"] } },
-        ],
+      expect(spy.calls[0]).toMatchObject({
+        method: "PATCH",
+        path: "/v2/subscription-items/{id}",
+        params: { id: ITEM_ID },
+        body: { endsAt: null },
+        options: { idempotent: true },
       });
-      expect(spy.calls[1]?.variables).toMatchObject({
-        where: { _and: [{ externalProductId: { _in: ["gsm"] } }] },
-        limit: 5,
-      });
-      expect(spy.calls[1]?.options).toEqual({ timeoutMs: 100 });
     });
 
-    it("should return the earliest scheduled item unless asked for the latest", async () => {
-      const spy = createExecutorSpy(() => ({ subscriptionItem: [] }));
-      const { items } = createSubscriptionsResource(spy.execute);
+    it("should return null for an item that is not there", async () => {
+      const { subscriptions } = overRest(missing("SUBSCRIPTION_ITEM_NOT_FOUND"));
 
-      await items.findScheduled({ externalId: "device-1" });
-      await items.findScheduled({ externalId: "device-1", pick: "latest" });
-
-      expect(spy.calls[0]?.variables).toMatchObject({ startsAtOrder: "ASC" });
-      expect(spy.calls[1]?.variables).toMatchObject({ startsAtOrder: "DESC" });
-      expect(spy.calls[1]?.document).toContain("orderBy: {startsAt: $startsAtOrder}");
+      await expect(subscriptions.items.setEndsAt(ITEM_ID, DATE)).resolves.toBeNull();
     });
   });
 
   describe("items.end", () => {
-    it("should end only items that have not ended, on the server's clock", async () => {
-      const spy = createExecutorSpy(() => ({ updateSubscriptionItem: { affectedRows: 2 } }));
+    it("should leave the date to the server and report how many ended", async () => {
+      const { spy, subscriptions } = overRest(() => ({ ended: 2 }));
 
-      const ended = await createSubscriptionsResource(spy.execute).items.end({
+      await expect(
+        subscriptions.items.end({ externalId: "device-1", subscriptionId: "s1" }),
+      ).resolves.toBe(2);
+      expect(spy.calls[0]).toMatchObject({
+        method: "POST",
+        path: "/v2/subscription-items/end",
+        options: { idempotent: true },
+      });
+      expect(JSON.parse(JSON.stringify(spy.calls[0]?.body))).toEqual({
         externalId: "device-1",
-        subscriptionId: "sub-1",
+        subscriptionId: "s1",
       });
-
-      const [call] = spy.callTo("EndOpenSubscriptionItems");
-      expect(ended).toBe(2);
-      expect(call?.document).toContain('$endsAt: timestamptz = "now()"');
-      expect(call?.document).toContain('_or: [{endsAt: {_isNull: true}}, {endsAt: {_gt: "now()"}}]');
-      expect(call?.variables).toEqual({
-        and: [{ externalId: { _eq: "device-1" } }, { subscriptionId: { _eq: "sub-1" } }],
-      });
-      expect(call?.options).toMatchObject({ idempotent: true });
     });
 
-    it("should leave items with a planned end alone when asked", async () => {
-      const spy = createExecutorSpy(() => ({ updateSubscriptionItem: { affectedRows: 1 } }));
+    it("should pass on the date and leave planned ends alone when asked", async () => {
+      const { spy, subscriptions } = overRest(() => ({ ended: 1 }));
 
-      await createSubscriptionsResource(spy.execute).items.end(
+      await subscriptions.items.end(
         { externalId: "device-1", externalProductIds: ["gsm"], onlyWithoutEndDate: true },
-        "2026-12-31T00:00:00Z",
+        DATE,
       );
 
-      expect(spy.calls[0]?.variables).toEqual({
-        and: [
-          { externalId: { _eq: "device-1" } },
-          { externalProductId: { _in: ["gsm"] } },
-          { endsAt: { _isNull: true } },
-        ],
-        endsAt: "2026-12-31T00:00:00Z",
+      expect(spy.calls[0]?.body).toEqual({
+        externalId: "device-1",
+        externalProductIds: ["gsm"],
+        onlyWithoutEndDate: true,
+        endsAt: DATE,
       });
+    });
+
+    it("should end nothing for an empty list of products", async () => {
+      const { spy, subscriptions } = overRest();
+
+      await expect(
+        subscriptions.items.end({ externalId: "device-1", externalProductIds: [] }),
+      ).resolves.toBe(0);
+      expect(spy.calls).toHaveLength(0);
     });
 
     it.each([
       ["nothing", {}],
       ["only a product", { externalProductIds: ["gsm"] }],
-      ["a device id that got lost", { externalId: undefined, subscriptionId: "sub-1" }],
+      ["a device id that got lost", { externalId: undefined, subscriptionId: "s1" }],
     ])("should refuse a filter with %s and send nothing", async (_name, filter) => {
-      const spy = createExecutorSpy();
+      const { spy, subscriptions } = overRest();
 
-      await expect(
-        createSubscriptionsResource(spy.execute).items.end(filter as never),
-      ).rejects.toThrow(PaycadooConfigError);
-      expect(spy.calls).toHaveLength(0);
-    });
-  });
-
-  describe("items.endMany", () => {
-    it("should fall back to the document's own now() literal and report affected rows", async () => {
-      const spy = createExecutorSpy(() => ({ updateSubscriptionItem: { affectedRows: 3 } }));
-
-      const affected = await createSubscriptionsResource(spy.execute).items.endMany({
-        externalId: { _eq: "device-1" },
-      } as never);
-
-      const [call] = spy.callTo("EndSubscriptionItems");
-      expect(call?.document).toContain('$endsAt: timestamptz = "now()"');
-      expect(call?.variables).toEqual({ where: { externalId: { _eq: "device-1" } } });
-      expect(call?.variables).not.toHaveProperty("endsAt");
-      expect(affected).toBe(3);
-    });
-
-    it("should use an explicit date when one is given", async () => {
-      const spy = createExecutorSpy(() => ({ updateSubscriptionItem: { affectedRows: 1 } }));
-
-      await createSubscriptionsResource(spy.execute).items.endMany(
-        { id: { _eq: ITEM_ID } } as never,
-        "2026-12-31T23:59:59Z",
+      await expect(subscriptions.items.end(filter as never)).rejects.toThrow(
+        PaycadooConfigError,
       );
-
-      expect(spy.callTo("EndSubscriptionItems")[0]?.variables).toMatchObject({
-        endsAt: "2026-12-31T23:59:59Z",
-      });
-    });
-
-    it("should be an UPDATE of endsAt, never a DELETE", async () => {
-      const spy = createExecutorSpy(() => ({ updateSubscriptionItem: { affectedRows: 0 } }));
-
-      await createSubscriptionsResource(spy.execute).items.endMany({} as never);
-
-      const [call] = spy.callTo("EndSubscriptionItems");
-      expect(call?.document).toContain("updateSubscriptionItem");
-      expect(call?.document).not.toContain("deleteSubscriptionItem");
-    });
-  });
-
-  describe("calculatePrice", () => {
-    it("should return the per-item breakdown alongside the sum", async () => {
-      const spy = createExecutorSpy(() => ({
-        calculateSubscriptionPrice: { sum: 4_900, items: [{ id: ITEM_ID, price: 4_900 }] },
-      }));
-
-      const price = await createSubscriptionsResource(spy.execute).calculatePrice({
-        interval: "MONTH",
-      } as never);
-
-      expect(price).toEqual({ sum: 4_900, items: [{ id: ITEM_ID, price: 4_900 }] });
-    });
-  });
-
-  describe("retry stance", () => {
-    it("should allow retrying the two writes that only set a date", async () => {
-      const spy = createExecutorSpy(() => ({
-        updateSubscriptionItemByPk: anItem(),
-        updateSubscriptionItem: { affectedRows: 1 },
-      }));
-      const items = createSubscriptionsResource(spy.execute).items;
-
-      await items.setEndsAt(ITEM_ID, "2026-12-31T00:00:00Z");
-      await items.endMany({} as never);
-
-      expect(spy.callTo("SetSubscriptionItemEndsAt")[0]?.options).toMatchObject({
-        idempotent: true,
-      });
-      expect(spy.callTo("EndSubscriptionItems")[0]?.options).toMatchObject({ idempotent: true });
-    });
-
-    it("should never retry an insert", async () => {
-      const spy = createExecutorSpy(() => ({ insertSubscriptionItemOne: anItem() }));
-
-      await createSubscriptionsResource(spy.execute).items.insert({} as never);
-
-      expect(spy.callTo("InsertSubscriptionItem")[0]?.options).toMatchObject({
-        idempotent: false,
-      });
+      expect(spy.calls).toHaveLength(0);
     });
   });
 });

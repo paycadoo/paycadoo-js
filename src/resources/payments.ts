@@ -1,21 +1,22 @@
 import {
-  CreateManualPaymentDocument,
   CreatePaymentDocument,
   ForceRefreshPaymentDocument,
-  GetPaymentDocument,
   GetPaymentParametersDocument,
   ListPaymentsByOrderDocument,
   ListPaymentsDocument,
-  RefundPaymentDocument,
-  type CreateManualPaymentInput,
   type CreatePaymentInput,
   type GetPaymentParametersInput,
   type ListPaymentsQueryVariables,
   type PaymentFieldsFragment,
   type PaymentWithRefundsFragment,
-  type RefundFieldsFragment,
-  type RefundPaymentInput,
 } from "../generated/graphql.js";
+import type {
+  CreateManualPaymentInput,
+  Payment,
+  RefundPaymentInput,
+  RefundPaymentResult,
+} from "../restTypes.js";
+import { nullIfMissing, type RestExecutor } from "../transport/rest.js";
 import type { GraphqlExecutor, RequestOptions } from "../types.js";
 import {
   NEVER_RETRY,
@@ -36,14 +37,11 @@ export interface CreatePaymentResult {
   payment?: PaymentFieldsFragment | null;
 }
 
-export const createPaymentsResource = (execute: GraphqlExecutor) => ({
-  get: async (
-    id: string,
-    options?: RequestOptions,
-  ): Promise<PaymentWithRefundsFragment | null> => {
-    const { paymentByPk } = await execute(GetPaymentDocument, { id }, options);
-    return paymentByPk ?? null;
-  },
+export const createPaymentsResource = (execute: GraphqlExecutor, rest: RestExecutor) => ({
+  get: (id: string, options?: RequestOptions): Promise<Payment | null> =>
+    nullIfMissing(
+      rest<Payment>({ method: "GET", path: "/v2/payments/{id}", params: { id } }, options),
+    ),
 
   list: async (
     options: ListPaymentsOptions = {},
@@ -98,17 +96,19 @@ export const createPaymentsResource = (execute: GraphqlExecutor) => ({
    * your own account, say. Never retried, for the same reason as `create`:
    * repeating it books the money twice.
    */
-  createManual: async (
-    input: CreateManualPaymentInput,
+  createManual: (
+    { orderId, ...body }: CreateManualPaymentInput,
     options?: RequestOptions,
-  ): Promise<{ paymentId: string; payment?: PaymentFieldsFragment | null }> => {
-    const { createManualPayment } = await execute(
-      CreateManualPaymentDocument,
-      { input },
+  ): Promise<{ paymentId: string }> =>
+    rest<{ paymentId: string }>(
+      {
+        method: "POST",
+        path: "/v2/orders/{id}/manual-payments",
+        params: { id: orderId },
+        body,
+      },
       withRetryStance(NEVER_RETRY, options),
-    );
-    return createManualPayment;
-  },
+    ),
 
   /** Asks Paycadoo to re-read the payment from the provider. Read-only, so retryable. */
   forceRefresh: async (
@@ -123,18 +123,23 @@ export const createPaymentsResource = (execute: GraphqlExecutor) => ({
     return forceRefreshPayment.paymentId;
   },
 
-  /** Never retried: each call moves money back to the customer. */
-  refund: async (
-    input: RefundPaymentInput,
+  /**
+   * Never retried: each call moves money back to the customer. Refused with
+   * `REFUND_AMOUNT_EXCEEDED`, `REFUND_IN_PROGRESS` or `PAYMENT_NOT_REFUNDABLE`.
+   */
+  refund: (
+    { paymentId, ...body }: RefundPaymentInput,
     options?: RequestOptions,
-  ): Promise<{ refundId: string; refund?: RefundFieldsFragment | null }> => {
-    const { refundPayment } = await execute(
-      RefundPaymentDocument,
-      { input },
+  ): Promise<RefundPaymentResult> =>
+    rest<RefundPaymentResult>(
+      {
+        method: "POST",
+        path: "/v2/payments/{id}/refunds",
+        params: { id: paymentId },
+        body,
+      },
       withRetryStance(NEVER_RETRY, options),
-    );
-    return refundPayment;
-  },
+    ),
 
   /**
    * Provider-specific parameters for a payment method — shape depends on the

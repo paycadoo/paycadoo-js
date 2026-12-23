@@ -37,7 +37,7 @@ interface PaycadooClientOptions {
   apiKey: string;
   /** API origin. Default: "https://api.paycadoo.com" */
   endpoint?: string;
-  /** Path the GraphQL API is served under. Default: "/v1/graphql" */
+  /** Path of the GraphQL API, for the methods still on it. Default: "/v1/graphql" */
   graphqlPath?: string;
   /** Deadline for a single HTTP attempt, ms. Default: 10000 */
   timeoutMs?: number;
@@ -57,10 +57,25 @@ interface PaycadooClientOptions {
   fetch?: typeof fetch;
   /** Any structural logger — a pino instance fits with no adapter. */
   logger?: PaycadooLogger;
-  /** Include operation variables in log output. Default: false */
+  /** Include parameters and variables in log output. Default: false */
   logVariables?: boolean;
 }
 ```
+
+## REST and GraphQL
+
+Paycadoo is moving off GraphQL. The methods below already use the REST API under `/v2` and keep
+working when GraphQL is switched off:
+
+- `orders`: `get`, `listForInvoice`, `create`, `createIdempotent`, `paywallUrl`, `fillEmptyTitles`
+- `payments`: `get`, `createManual`, `refund`
+- `products`: all of them
+- `subscriptions`: `get`, `create`, `calculatePrice`
+- `subscriptions.items`: `list`, `findActive`, `findScheduled`, `insert`, `setEndsAt`, `end`
+- `vouchers`: `generateOne`
+- `ping`, `rest`
+
+Everything else, `raw` included, still talks GraphQL and goes away with it. Do not build on those.
 
 ## Timeouts and retries
 
@@ -85,7 +100,8 @@ Backoff is full jitter — a uniform draw from `[0, cap]` where the cap doubles 
 fleet of clients does not retry in lockstep and knock a recovering server over a second time. A
 `Retry-After` header wins over the computed delay.
 
-**Mutations are not retried.** The kind is read off the document, so this needs no flag from you.
+**Writes are not retried** unless the method says so: a REST `GET` and a GraphQL query are repeated,
+anything else is not.
 Override per call when you know better:
 
 ```ts
@@ -107,18 +123,17 @@ const { orderId, paywallUrl } = await paycadoo.orders.create({
 
 | Method | Description |
 |---|---|
-| `orders.get(id, options?)` | One order with customer, items, payments and refunds; `null` when absent |
+| `orders.get(id, options?)` | One order with items and payments; `null` when absent |
 | `orders.list(options?)` | One page — `where`, `orderBy`, `limit`, `offset` |
 | `orders.listAll(options?)` | Async generator over every page |
 | `orders.findByMerchantId(merchantId, options?)` | Lookup by your own key; `null` when absent |
 | `orders.findByIdOrMerchantId(identifier, options?)` | Lookup under either convention in one query |
 | `orders.listForInvoice(invoiceId, options?)` | Every order of one invoice with its payments, newest first; `onlyWithPayments` narrows it |
-| `orders.create(input, options?)` | Creates an order. **Never retried** |
-| `orders.createWithId(input, options?)` | Creates an order under an id you choose, for an existing customer. **Never retried** |
+| `orders.create(input, options?)` | Creates an order, under your own `id` if you pass one, for a new `customer` or an existing `customerId`. **Never retried** |
 | `orders.fillEmptyTitles(orders, options?)` | Sets titles on orders that have none; returns rows changed. Retryable |
 | `orders.createIdempotent(input, options?)` | Creates, or recovers the one that already exists |
 | `orders.cancel(id, options?)` | Cancels. Retryable |
-| `orders.paywallUrl(orderId, paywall?, options?)` | Paywall link for an existing order |
+| `orders.paywallUrl(orderId, options?)` | Paywall link for an existing order |
 | `orders.refund(input, options?)` | Refunds the order. **Never retried** |
 | `orders.resendWebhook(orderId, options?)` | Re-delivers the order webhook. Retryable |
 
@@ -138,7 +153,8 @@ const { orderId, paywallUrl, reused } = await paycadoo.orders.createIdempotent({
 It recovers after **any** failure, not just that code. A timeout that fires *after* the server has
 written the order gives you a transport error, never a domain code — so recovery keyed on the code
 alone would create a duplicate exactly in the case that matters. If no order exists under that
-`merchantId`, the original error is rethrown untouched.
+`merchantId`, the original error is rethrown untouched. `paywallUrl` is `null` when the recovered order
+is already closed.
 
 ### Orders of one invoice
 
@@ -158,7 +174,7 @@ policy, so the SDK does not pick.
 
 | Method | Description |
 |---|---|
-| `payments.get(id, options?)` | One payment with its refunds; `null` when absent |
+| `payments.get(id, options?)` | One payment; `refundedAmount` counts accepted refunds. `null` when absent |
 | `payments.list(options?)` | One page — `where`, `orderBy`, `limit`, `offset` |
 | `payments.listByOrder(orderId, options?)` | Every attempt on one order, oldest first |
 | `payments.create(input, options?)` | Takes a payment. **Never retried** |
@@ -208,24 +224,32 @@ decimals anywhere in this API, and none in this package.
 ## Subscriptions
 
 ```ts
-const subscription = await paycadoo.subscriptions.create({
-  customerId: user.id,
-  currency: "PLN",
-  interval: SubscriptionIntervalEnum.MONTH,
-  paymentInAdvance: true,
+const { id } = await paycadoo.subscriptions.create({
+  customer: { id: user.id, email: user.email, firstName: user.firstName, lastName: user.lastName },
+  title: "Terminals",
+  interval: "MONTHLY",
+  paymentInAdvance: false,
   paymentMethod: "card",
-  firstBillingDate: "2026-10-01T00:00:00Z",
-  items: { data: [{ externalId: device.id, name: "Terminal", prices: { data: [{ price: 4_900, qty: 1, startsAt: "2026-10-01T00:00:00Z" }] } }] },
+  firstBillingDate: "2027-01-01T00:00:00Z",
+  webhookUrl: "https://example.com/webhooks/paycadoo",
 });
 
-const { url } = { url: await paycadoo.subscriptions.url(subscription!.id, returnUrl) };
+await paycadoo.subscriptions.items.insert({
+  subscriptionId: id,
+  externalId: device.id,
+  externalProductId: "terminal",
+  productId: product.id,
+  name: "Terminal",
+  startsAt: "2027-01-01T00:00:00Z",
+  prices: [{ price: 4_900, qty: 1 }],
+});
 ```
 
 | Method | Description |
 |---|---|
-| `subscriptions.get(id, options?)` | One subscription with its items; `null` when absent |
+| `subscriptions.get(id, options?)` | One subscription; `null` when absent |
 | `subscriptions.list(options?)` | One page — `where`, `orderBy`, `limit`, `offset` |
-| `subscriptions.create(object, options?)` | Creates one, customer and items nested. **Never retried** |
+| `subscriptions.create(input, options?)` | Creates one, without items. **Never retried** |
 | `subscriptions.url(id, returnUrl?, options?)` | Hosted page for setting up the payment method |
 | `subscriptions.calculatePrice(input, options?)` | `{ sum, items }` for a prospective billing |
 
@@ -237,13 +261,12 @@ which item moved, which is exactly the question you have when a bill changes.
 | Method | Description |
 |---|---|
 | `items.get(id, options?)` | One item with product and prices; `null` when absent |
-| `items.list(options?)` / `items.listAll(options?)` | One page / every page |
+| `items.list(options?)` | Every matching item, or a `RESULT_TOO_LARGE` error, never a cut-off list |
 | `items.findActive(options?)` | The item running now, with its future pauses; `null` when none |
 | `items.findScheduled(options?)` | The item that has not started yet; `null` when none. `pick: "latest"` when several are planned |
-| `items.insert(object, options?)` | Adds an item, prices nested. **Never retried** |
+| `items.insert(input, options?)` | Adds an item with its prices. **Never retried** |
 | `items.setEndsAt(id, endsAt, options?)` | Sets one item's end date. Retryable |
 | `items.end(filter, endsAt?, options?)` | Ends matching items that are still open; returns rows changed. Retryable |
-| `items.endMany(where, endsAt?, options?)` | **Deprecated**, takes a raw Hasura filter. Use `end` |
 | `items.edit(id, input, options?)` | Renames / reprices one item. **Never retried** |
 | `items.updatePricesByProduct(input, options?)` | Reprices every item of one product from a date |
 | `items.pauses.list / insert / delete` | Pause windows on an item |
@@ -262,15 +285,12 @@ const ended = await paycadoo.subscriptions.items.end({
 The filter needs an `externalId` or a `subscriptionId`, and a key passed as `undefined` throws before
 anything is sent, so a lost id cannot end more than you meant.
 
-Called without a date it leaves `endsAt` to the document's own `"now()"` literal, which **Postgres**
-evaluates. The same literal drives `endMany`, `findActive` and `findScheduled`. That is deliberate: a consumer
-with a skewed clock can never disagree with the server about whether a subscription is running.
+"Now", here and in `findActive` and `findScheduled`, is the server's: a consumer with a skewed clock
+can never disagree with it about whether a subscription is running.
 
-> `"now()"` is a Hasura-ism and will not survive the move off Hasura. When that lands, these
-> operations need a server-side clock again — not a `new Date()` on the client.
-
-`list`, `listAll`, `findActive`, `findScheduled` and `end` share the same named filters: `externalId`,
-`subscriptionId`, `externalProductIds` and `excludeExternalProductIds`. All of them must match:
+`list`, `findActive`, `findScheduled` and `end` share the named filters `externalId`, `subscriptionId`
+and `externalProductIds`; the reads also take `excludeExternalProductIds`. All of them must match, and
+an empty `externalProductIds` matches nothing:
 
 ```ts
 const item = await paycadoo.subscriptions.items.findActive({
@@ -278,9 +298,6 @@ const item = await paycadoo.subscriptions.items.findActive({
   excludeExternalProductIds: ["gsm"], // your policy, not Paycadoo's
 });
 ```
-
-Every method but `end` still takes a raw `where`. Prefer the named filters: `where` has Hasura's shape
-and will not survive the move to REST.
 
 > The API key only sees items that have not ended, so a list never contains past ones.
 
@@ -293,20 +310,17 @@ your own code.
 |---|---|
 | `products.get(id, options?)` | One product; `null` when absent |
 | `products.getByExternalId(externalId, options?)` | Lookup by your own key; `null` when absent |
-| `products.list(options?)` / `products.listAll(options?)` | One page / every page |
+| `products.list(options?)` | Every matching product |
 
 ```ts
 const products = await paycadoo.products.list({
   externalIds: ["0", "1", "2", "3"],      // keep only these
   excludeExternalIds: ["gsm"],            // drop these
-  includeDeleted: false,                  // the default
   sortBy: "name",
-  where: { currency: { _eq: "PLN" } },     // raw Hasura filter, prefer the named ones
 });
 ```
 
-Lists and `getByExternalId` filter out soft-deleted products unless you ask for them. `get` returns
-them too, so check `deletedAt`.
+Deleted products are never returned: `get` answers `null` for them.
 
 ## Vouchers
 
@@ -417,7 +431,21 @@ only failure signal that exists.
 The webhook module does no I/O, does not know your API key, and imports nothing but generated types —
 it can be imported in a process that has no Paycadoo credentials at all.
 
+## `rest()`
+
+Calls a REST path this package does not wrap, with the same deadlines, retries and errors:
+
+```ts
+const order = await paycadoo.rest<MyOrder>({
+  method: "GET",
+  path: "/v1/order/{orderId}",
+  params: { orderId },
+});
+```
+
 ## `raw()`
+
+> GraphQL goes away; use `raw` only for what has no REST path yet.
 
 Everything this package does not wrap is still reachable, with types:
 
@@ -457,10 +485,10 @@ import {
 } from "@paycadoo/client";
 
 try {
-  await paycadoo.raw(CreateOrderDocument, { input });
+  await paycadoo.orders.create(input);
 } catch (error) {
   if (isPaycadooErrorCode(error, "ORDER_ALREADY_EXISTS")) {
-    // `error` is narrowed to PaycadooGraphQLError & { code: "ORDER_ALREADY_EXISTS" }
+    // `error.code` is narrowed to "ORDER_ALREADY_EXISTS"
     return recoverExistingOrder(input.merchantId);
   }
   if (error instanceof PaycadooTimeoutError) {
@@ -474,7 +502,7 @@ try {
 |---|---|
 | `PaycadooError` | base class for everything below |
 | `PaycadooGraphQLError` | `200` with `errors[]`; carries `.code` and `.errors` |
-| `PaycadooHttpError` | non-2xx; carries `.status` and a truncated `.body` |
+| `PaycadooHttpError` | non-2xx; carries `.status`, the REST error `.code` and `.details`, and a truncated `.body` |
 | `PaycadooNetworkError` | `fetch` itself failed |
 | `PaycadooTimeoutError` | one of our deadlines fired; `.scope` is `"attempt"` or `"total"` |
 | `PaycadooConfigError` | the client was built with something unusable |
@@ -486,10 +514,13 @@ try {
 | `isPaycadooHttpError(e)` | `PaycadooHttpError` |
 | `isPaycadooNetworkError(e)` | `PaycadooNetworkError` |
 | `isPaycadooTimeoutError(e)` | `PaycadooTimeoutError` |
-| `isPaycadooErrorCode(e, "ORDER_ALREADY_EXISTS")` | that class **and** that literal code |
+| `isPaycadooErrorCode(e, "ORDER_ALREADY_EXISTS")` | a GraphQL or HTTP error **with** that literal code |
 
 Every error carries `requestId` (sent as `x-request-id`), `operationName` and `attempts`, and has a
 `toJSON()` — without it a logger would render the error as `{}`.
+
+Reads answer `null` only when the API says the record itself is missing (`ORDER_NOT_FOUND` and the
+like). Any other `404`, from a wrong `endpoint` or a proxy, is thrown.
 
 `PaycadooErrorCode` is an open union: known codes autocomplete, an unknown one from a newer server
 release still type-checks rather than being silently mistyped. The known set is exported as
@@ -541,8 +572,8 @@ They are `as const` objects, not TypeScript `enum`s, and each name is both a val
 plain string literal type-checks wherever one is expected — sorting a list does not force an import:
 
 ```ts
-await paycadoo.products.list({ orderBy: [{ name: "ASC" }] });        // fine
-await paycadoo.products.list({ orderBy: [{ name: OrderBy.ASC }] });  // also fine
+await paycadoo.orders.list({ orderBy: [{ createdAt: "ASC" }] });        // fine
+await paycadoo.orders.list({ orderBy: [{ createdAt: OrderBy.ASC }] });  // also fine
 ```
 
 ## Development

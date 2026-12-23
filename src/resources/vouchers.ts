@@ -1,13 +1,11 @@
 import {
   CreateVoucherGroupDocument,
-  GenerateVoucherDocument,
   GenerateVouchersDocument,
   GetVoucherByCodeDocument,
   GetVoucherDocument,
   GetVoucherGroupDocument,
   ListVoucherGroupsDocument,
   ListVouchersDocument,
-  type GenerateOneVoucherInput,
   type GetVoucherByCodeQuery,
   type ListVoucherGroupsQueryVariables,
   type ListVouchersQueryVariables,
@@ -15,6 +13,8 @@ import {
   type VoucherGroupFieldsFragment,
   type VoucherGroupInsertInput,
 } from "../generated/graphql.js";
+import type { GeneratedVoucher } from "../restTypes.js";
+import type { RestExecutor } from "../transport/rest.js";
 import type { GraphqlExecutor, RequestOptions } from "../types.js";
 import { NEVER_RETRY, withRetryStance, type ListOptions } from "./shared.js";
 
@@ -30,7 +30,7 @@ export interface ListVoucherGroupsOptions extends ListOptions {
   orderBy?: ListVoucherGroupsQueryVariables["orderBy"];
 }
 
-export const createVouchersResource = (execute: GraphqlExecutor) => ({
+export const createVouchersResource = (execute: GraphqlExecutor, rest: RestExecutor) => ({
   /** Balance behind a code the customer typed in. `null` when the code is unknown. */
   getByCode: async (
     code: string,
@@ -64,17 +64,14 @@ export const createVouchersResource = (execute: GraphqlExecutor) => ({
    * Never retried: each call mints a voucher carrying real balance, and a
    * repeat after a timeout mints a second one nobody asked for.
    */
-  generateOne: async (
-    input: GenerateOneVoucherInput,
+  generateOne: (
+    input: { groupId: string; startBalance: number },
     options?: RequestOptions,
-  ): Promise<{ voucherId: string; voucher?: VoucherFieldsFragment | null }> => {
-    const { generateVoucher } = await execute(
-      GenerateVoucherDocument,
-      { input },
+  ): Promise<GeneratedVoucher> =>
+    rest<GeneratedVoucher>(
+      { method: "POST", path: "/v2/vouchers", body: input },
       withRetryStance(NEVER_RETRY, options),
-    );
-    return generateVoucher;
-  },
+    ),
 
   /** Never retried, for the same reason as `generateOne` — multiplied by `count`. */
   generateMany: async (

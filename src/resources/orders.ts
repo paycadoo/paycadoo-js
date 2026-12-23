@@ -1,27 +1,20 @@
-import type { CurrencyEnum } from "../generated/enums.js";
 import {
   CancelOrderDocument,
-  CreateOrderDocument,
-  FillEmptyOrderTitlesDocument,
   FindOrderByIdOrMerchantIdDocument,
   FindOrderByMerchantIdDocument,
-  GetOrderDocument,
-  GetOrderPaywallUrlDocument,
-  InsertOrderDocument,
   ListOrdersDocument,
-  ListOrdersForInvoiceDocument,
   RefundOrderDocument,
   ResendOrderWebhookDocument,
-  type CreateOrderInput,
-  type ListOrdersForInvoiceQuery,
   type ListOrdersQueryVariables,
   type OrderDetailFragment,
   type OrderFieldsFragment,
-  type PaywallOptions,
   type RefundFieldsFragment,
   type RefundOrderInput,
 } from "../generated/graphql.js";
+import { PaycadooConfigError, isPaycadooErrorCode } from "../errors.js";
 import { paginate } from "../pagination.js";
+import type { CreateOrderInput, Order } from "../restTypes.js";
+import { nullIfMissing, type RestExecutor } from "../transport/rest.js";
 import type { GraphqlExecutor, RequestOptions } from "../types.js";
 import {
   NEVER_RETRY,
@@ -37,11 +30,14 @@ export interface CreateOrderResult {
   paywallUrl: string;
 }
 
-export interface IdempotentOrderResult extends CreateOrderResult {
+export interface IdempotentOrderResult {
+  orderId: string;
+  /** `null` when the recovered order is closed and takes no more payments. */
+  paywallUrl: string | null;
   /** `true` when the order already existed and this call recovered it. */
   reused: boolean;
   /** The recovered order. Absent when the order was created by this call. */
-  order?: OrderDetailFragment;
+  order?: Order;
 }
 
 export interface ListOrdersOptions extends ListOptions {
@@ -54,9 +50,6 @@ export interface ListAllOrdersOptions extends ListAllOptions {
   orderBy?: ListOrdersQueryVariables["orderBy"];
 }
 
-/** An order together with every payment made on it. */
-export type OrderWithPayments = ListOrdersForInvoiceQuery["order"][number];
-
 export interface ListInvoiceOrdersOptions extends RequestOptions {
   /**
    * Keep only orders that money has reached or is on its way to: a paid order,
@@ -65,29 +58,29 @@ export interface ListInvoiceOrdersOptions extends RequestOptions {
   onlyWithPayments?: boolean;
 }
 
-/** An order whose id you choose, for a customer Paycadoo already knows. */
-export interface CreateOrderWithIdInput {
-  id: string;
-  merchantId?: string;
-  customerId: string;
-  title: string;
-  price: number;
-  currency: CurrencyEnum;
-  webhookUrl: string;
-  items: Array<{ name: string; price: number; qty: number }>;
-  metadata?: Record<string, unknown>;
-}
+export const createOrdersResource = (execute: GraphqlExecutor, rest: RestExecutor) => {
+  const get = (id: string, options?: RequestOptions): Promise<Order | null> =>
+    nullIfMissing(
+      rest<Order>({ method: "GET", path: "/v2/orders/{id}", params: { id } }, options),
+    );
 
-const UUID_PATTERN =
-  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-
-export const createOrdersResource = (execute: GraphqlExecutor) => {
-  const get = async (
-    id: string,
-    options?: RequestOptions,
-  ): Promise<OrderDetailFragment | null> => {
-    const { orderByPk } = await execute(GetOrderDocument, { id }, options);
-    return orderByPk ?? null;
+  const listForInvoice = async (
+    invoiceId: string,
+    options: ListInvoiceOrdersOptions = {},
+  ): Promise<Order[]> => {
+    const { onlyWithPayments, ...request } = options;
+    if (!invoiceId) {
+      throw new PaycadooConfigError("orders.listForInvoice needs an invoice id");
+    }
+    const { data } = await rest<{ data: Order[] }>(
+      {
+        method: "GET",
+        path: "/v2/orders",
+        query: { invoiceId, onlyWithPayments: onlyWithPayments || undefined },
+      },
+      request,
+    );
+    return data;
   };
 
   const list = async (
@@ -116,28 +109,27 @@ export const createOrdersResource = (execute: GraphqlExecutor) => {
 
   const paywallUrl = async (
     orderId: string,
-    paywall?: PaywallOptions,
     options?: RequestOptions,
   ): Promise<string> => {
-    const result = await execute(
-      GetOrderPaywallUrlDocument,
-      { orderId, paywall },
+    const { url } = await rest<{ url: string }>(
+      {
+        method: "GET",
+        path: "/v2/orders/{id}/paywall-url",
+        params: { id: orderId },
+      },
       options,
     );
-    return result.generateOrderPaywallUrl.url;
+    return url;
   };
 
-  const create = async (
+  const create = (
     input: CreateOrderInput,
     options?: RequestOptions,
-  ): Promise<CreateOrderResult> => {
-    const { createOrder } = await execute(
-      CreateOrderDocument,
-      { input },
+  ): Promise<CreateOrderResult> =>
+    rest<CreateOrderResult>(
+      { method: "POST", path: "/v2/orders", body: input },
       withRetryStance(NEVER_RETRY, options),
     );
-    return { orderId: createOrder.orderId, paywallUrl: createOrder.paywallUrl };
-  };
 
   return {
     get,
@@ -182,51 +174,7 @@ export const createOrdersResource = (execute: GraphqlExecutor) => {
      * Returns all of them rather than "the current one": which order still
      * counts is your policy, and a refund must not overlook any payment.
      */
-    listForInvoice: async (
-      invoiceId: string,
-      options: ListInvoiceOrdersOptions = {},
-    ): Promise<OrderWithPayments[]> => {
-      const { onlyWithPayments, ...request } = options;
-      const { order } = await execute(
-        ListOrdersForInvoiceDocument,
-        {
-          invoiceId,
-          merchantId: invoiceId,
-          successorMerchantId: `^${invoiceId}/${UUID_PATTERN}$`,
-          and: onlyWithPayments
-            ? [
-                {
-                  _or: [
-                    { status: { _eq: "PAID" } },
-                    { payments: { status: { _in: ["PAID", "PENDING"] } } },
-                  ],
-                },
-              ]
-            : [],
-        },
-        request,
-      );
-      return order;
-    },
-
-    /**
-     * Creates an order under an id you choose, usually your invoice's, so the
-     * webhook's `order.id` is your own key. The customer must already exist.
-     *
-     * Never retried: if the first attempt landed, the second fails on the
-     * duplicate id and hides the success. After a timeout, check `get(id)`.
-     */
-    createWithId: async (
-      input: CreateOrderWithIdInput,
-      options?: RequestOptions,
-    ): Promise<void> => {
-      const { items, ...order } = input;
-      await execute(
-        InsertOrderDocument,
-        { object: { ...order, items: { data: items } } },
-        withRetryStance(NEVER_RETRY, options),
-      );
-    },
+    listForInvoice,
 
     /**
      * Sets titles on orders that have none, and returns how many changed. An
@@ -238,29 +186,20 @@ export const createOrdersResource = (execute: GraphqlExecutor) => {
     ): Promise<number> => {
       if (orders.length === 0) return 0;
 
-      const { updateOrderMany } = await execute(
-        FillEmptyOrderTitlesDocument,
-        {
-          updates: orders.map(({ id, title }) => ({
-            where: {
-              id: { _eq: id },
-              _or: [{ title: { _isNull: true } }, { title: { _regex: "^\\s*$" } }],
-            },
-            _set: { title },
-          })),
-        },
+      const { updated } = await rest<{ updated: number }>(
+        { method: "POST", path: "/v2/orders/fill-titles", body: { orders } },
         withRetryStance(SAFE_TO_RETRY, options),
       );
-      return (updateOrderMany ?? []).reduce(
-        (sum, result) => sum + (result?.affectedRows ?? 0),
-        0,
-      );
+      return updated;
     },
 
     /**
      * Creates an order. Never retried: a timeout here can mean the order was
      * created and the response was lost, and a second attempt would be a second
      * order. Reach for `createIdempotent` instead of retrying by hand.
+     *
+     * Pass your own `id` to have the webhook's `order.id` be your key. An `id`
+     * or `merchantId` already taken fails with `ORDER_ALREADY_EXISTS`.
      */
     create,
 
@@ -274,16 +213,19 @@ export const createOrdersResource = (execute: GraphqlExecutor) => {
      * error is rethrown untouched.
      */
     createIdempotent: async (
-      input: CreateOrderInput,
+      input: CreateOrderInput & { merchantId: string },
       options?: RequestOptions,
     ): Promise<IdempotentOrderResult> => {
       try {
         const created = await create(input, options);
         return { ...created, reused: false };
       } catch (error) {
-        let existing: OrderDetailFragment | null;
+        let existing: Order | undefined;
         try {
-          existing = await findByMerchantId(input.merchantId, options);
+          // The list also matches this id and later orders of the same invoice.
+          existing = (await listForInvoice(input.merchantId, options)).find(
+            ({ merchantId }) => merchantId === input.merchantId,
+          );
         } catch {
           throw error;
         }
@@ -292,7 +234,10 @@ export const createOrdersResource = (execute: GraphqlExecutor) => {
 
         return {
           orderId: existing.id,
-          paywallUrl: await paywallUrl(existing.id, undefined, options),
+          paywallUrl: await paywallUrl(existing.id, options).catch((reason: unknown) => {
+            if (isPaycadooErrorCode(reason, "ORDER_INVALID_STATUS")) return null;
+            throw reason;
+          }),
           order: existing,
           reused: true,
         };

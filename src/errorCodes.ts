@@ -1,5 +1,5 @@
 /**
- * Codes Paycadoo puts in `errors[].extensions.code`. The list is the union of
+ * Codes Paycadoo puts in `code` (REST) or `errors[].extensions.code` (GraphQL). The list is the union of
  * the GraphQL layer's own codes, the REST gateway's codes and Hasura's, and it
  * is deliberately open: a new server release may add one, and a client that
  * refuses to represent it is worse than a client that passes it through.
@@ -27,6 +27,21 @@ export const PAYCADOO_ERROR_CODES = [
   "NOT_FOUND",
   "UNAUTHORIZED",
   "VALIDATION_ERROR",
+  // paycadoo REST API, /v2
+  "CUSTOMER_NOT_FOUND",
+  "ORDER_RETURN_URL_MISSING",
+  "ORDER_WEBHOOK_URL_MISSING",
+  "PAYMENT_IN_ADVANCE_UNSUPPORTED",
+  "PAYMENT_NOT_FOUND",
+  "PAYMENT_NOT_REFUNDABLE",
+  "PRODUCT_NOT_FOUND",
+  "REFUND_AMOUNT_EXCEEDED",
+  "REFUND_IN_PROGRESS",
+  "REFUND_PROVIDER_ERROR",
+  "RESULT_TOO_LARGE",
+  "SUBSCRIPTION_ITEM_NOT_FOUND",
+  "SUBSCRIPTION_NOT_FOUND",
+  "VOUCHER_GROUP_NOT_FOUND",
   // hasura
   "access-denied",
   "constraint-violation",

@@ -37,12 +37,10 @@ export type {
 
 export type {
   CreateOrderResult,
-  CreateOrderWithIdInput,
   IdempotentOrderResult,
   ListAllOrdersOptions,
   ListInvoiceOrdersOptions,
   ListOrdersOptions,
-  OrderWithPayments,
   OrdersResource,
 } from "./resources/orders.js";
 export type {
@@ -59,25 +57,18 @@ export type {
   ProjectPaymentMethod,
 } from "./resources/paywall.js";
 export type {
-  ListAllProductsOptions,
   ListProductsOptions,
-  ProductFilter,
   ProductsResource,
 } from "./resources/products.js";
 export type { ListRefundsOptions, RefundsResource } from "./resources/refunds.js";
 export type {
   EndSubscriptionItemsFilter,
   FindScheduledSubscriptionItemOptions,
-  FindSubscriptionItemOptions,
-  ListAllSubscriptionItemsOptions,
   ListPausesOptions,
   ListSubscriptionItemsOptions,
   ListSubscriptionsOptions,
-  SubscriptionDetail,
   SubscriptionItemDetail,
   SubscriptionItemFilter,
-  SubscriptionItemWithPauses,
-  SubscriptionPrice,
   SubscriptionsResource,
 } from "./resources/subscriptions.js";
 export type {
@@ -102,6 +93,9 @@ export type {
   RequestOptions,
   RetryOptions,
 } from "./types.js";
+
+export type * from "./restTypes.js";
+export type { RestExecutor, RestRequest } from "./transport/rest.js";
 
 export * from "./webhooks/index.js";
 

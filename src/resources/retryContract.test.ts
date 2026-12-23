@@ -25,8 +25,6 @@ describe("retry contract over the real transport", () => {
   it.each([
     ["orders.create", (c: ReturnType<typeof createPaycadooClient>) =>
       c.orders.create({ merchantId: "m" } as never)],
-    ["orders.createWithId", (c: ReturnType<typeof createPaycadooClient>) =>
-      c.orders.createWithId({ id: ORDER_ID, items: [] } as never)],
     ["orders.refund", (c: ReturnType<typeof createPaycadooClient>) =>
       c.orders.refund({ orderId: ORDER_ID } as never)],
     ["payments.create", (c: ReturnType<typeof createPaycadooClient>) =>
@@ -38,7 +36,7 @@ describe("retry contract over the real transport", () => {
     ["subscriptions.create", (c: ReturnType<typeof createPaycadooClient>) =>
       c.subscriptions.create({} as never)],
     ["subscriptions.items.insert", (c: ReturnType<typeof createPaycadooClient>) =>
-      c.subscriptions.items.insert({} as never)],
+      c.subscriptions.items.insert({ subscriptionId: "s1" } as never)],
     ["vouchers.generateOne", (c: ReturnType<typeof createPaycadooClient>) =>
       c.vouchers.generateOne({ groupId: "g1", startBalance: 100 })],
     ["vouchers.generateMany", (c: ReturnType<typeof createPaycadooClient>) =>
@@ -56,8 +54,6 @@ describe("retry contract over the real transport", () => {
       c.subscriptions.items.setEndsAt("i1", null)],
     ["subscriptions.items.end", (c: ReturnType<typeof createPaycadooClient>) =>
       c.subscriptions.items.end({ externalId: "device-1" })],
-    ["subscriptions.items.endMany", (c: ReturnType<typeof createPaycadooClient>) =>
-      c.subscriptions.items.endMany({} as never)],
   ])("should allow retrying %s, which only writes a date", async (_name, call) => {
     const { client, stub } = clientOver500();
 
@@ -74,11 +70,11 @@ describe("retry contract over the real transport", () => {
     expect(stub.calls).toHaveLength(3);
   });
 
-  it("should recover an existing order without a second createOrder", async () => {
+  it("should recover an existing order without a second create", async () => {
     const stub = createFetchStub([
-      jsonResponse({ errors: [{ message: "exists", extensions: { code: "ORDER_ALREADY_EXISTS" } }] }),
-      jsonResponse({ data: { order: [{ id: ORDER_ID, merchantId: "invoice-1" }] } }),
-      jsonResponse({ data: { generateOrderPaywallUrl: { url: "https://pay.test/existing" } } }),
+      jsonResponse({ code: "ORDER_ALREADY_EXISTS", message: "exists" }, { status: 409 }),
+      jsonResponse({ data: [{ id: ORDER_ID, merchantId: "invoice-1" }] }),
+      jsonResponse({ url: "https://pay.test/existing" }),
     ]);
     const client = createPaycadooClient({
       apiKey: "test-key",
@@ -90,7 +86,7 @@ describe("retry contract over the real transport", () => {
     const result = await client.orders.createIdempotent({ merchantId: "invoice-1" } as never);
 
     expect(result).toMatchObject({ reused: true, orderId: ORDER_ID });
-    expect(stub.calls.filter((c) => c.body.operationName === "CreateOrder")).toHaveLength(1);
+    expect(stub.calls.filter((c) => c.init.method === "POST")).toHaveLength(1);
     expect(stub.calls).toHaveLength(3);
   });
 });

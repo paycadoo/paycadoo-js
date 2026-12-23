@@ -1,97 +1,58 @@
-import {
-  GetProductDocument,
-  ListProductsDocument,
-  type ListProductsQueryVariables,
-  type ProductBoolExp,
-  type ProductFieldsFragment,
-} from "../generated/graphql.js";
-import { paginate } from "../pagination.js";
-import type { GraphqlExecutor, RequestOptions } from "../types.js";
-import type { ListAllOptions, ListOptions } from "./shared.js";
+import type { Product } from "../restTypes.js";
+import { nullIfMissing, type RestExecutor } from "../transport/rest.js";
+import type { RequestOptions } from "../types.js";
 
-export interface ProductFilter {
-  /** Keep only these external ids. */
+export interface ListProductsOptions extends RequestOptions {
+  /** Keep only these external ids. An empty list keeps none. */
   externalIds?: string[];
   /** Drop these external ids. */
   excludeExternalIds?: string[];
-  /** Include soft-deleted products. Off by default. */
-  includeDeleted?: boolean;
-  /** Sort by name, ascending. Ignored when `orderBy` is given. */
+  /** Sort by name, ascending. */
   sortBy?: "name";
-  /** Extra Hasura filter, applied last. Prefer the named filters. */
-  where?: ProductBoolExp;
-  orderBy?: ListProductsQueryVariables["orderBy"];
 }
 
-export interface ListProductsOptions extends ListOptions, ProductFilter {}
-export interface ListAllProductsOptions extends ListAllOptions, ProductFilter {}
+export const createProductsResource = (rest: RestExecutor) => {
+  /** Every matching product, soft-deleted ones left out. */
+  const list = async (options: ListProductsOptions = {}): Promise<Product[]> => {
+    const { externalIds, excludeExternalIds, sortBy, ...request } = options;
+    // No parameter means no filter, so an empty list would return everything.
+    if (externalIds?.length === 0) return [];
 
-const toConditions = (filter: ProductFilter): ProductBoolExp[] => {
-  const conditions: ProductBoolExp[] = [];
-  if (filter.externalIds) conditions.push({ externalId: { _in: filter.externalIds } });
-  if (filter.excludeExternalIds) {
-    conditions.push({ externalId: { _nin: filter.excludeExternalIds } });
-  }
-  if (!filter.includeDeleted) conditions.push({ deletedAt: { _isNull: true } });
-  if (filter.where) conditions.push(filter.where);
-  return conditions;
-};
-
-export const createProductsResource = (execute: GraphqlExecutor) => {
-  const list = async (
-    options: ListProductsOptions = {},
-  ): Promise<ProductFieldsFragment[]> => {
-    const {
-      externalIds,
-      excludeExternalIds,
-      includeDeleted,
-      sortBy,
-      where,
-      orderBy,
-      limit,
-      offset,
-      ...request
-    } = options;
-    const { product } = await execute(
-      ListProductsDocument,
+    const { data } = await rest<{ data: Product[] }>(
       {
-        and: toConditions({ externalIds, excludeExternalIds, includeDeleted, where }),
-        orderBy: orderBy ?? (sortBy === "name" ? { name: "ASC" } : undefined),
-        limit,
-        offset,
+        method: "GET",
+        path: "/v2/products",
+        query: {
+          externalId: externalIds,
+          excludeExternalId: excludeExternalIds,
+          sortBy,
+        },
       },
       request,
     );
-    return product;
+    return data;
   };
 
   return {
-    get: async (
-      id: string,
-      options?: RequestOptions,
-    ): Promise<ProductFieldsFragment | null> => {
-      const { productByPk } = await execute(GetProductDocument, { id }, options);
-      return productByPk ?? null;
-    },
+    /** `null` when the product does not exist or was deleted. */
+    get: (id: string, options?: RequestOptions): Promise<Product | null> =>
+      nullIfMissing(
+        rest<Product>(
+          { method: "GET", path: "/v2/products/{id}", params: { id } },
+          options,
+        ),
+      ),
 
     /** `null` rather than a throw when nothing matches — absence is not an error. */
     getByExternalId: async (
       externalId: string,
-      options: RequestOptions & { includeDeleted?: boolean } = {},
-    ): Promise<ProductFieldsFragment | null> => {
-      const [product] = await list({ ...options, externalIds: [externalId], limit: 1 });
+      options: RequestOptions = {},
+    ): Promise<Product | null> => {
+      const [product] = await list({ ...options, externalIds: [externalId] });
       return product ?? null;
     },
 
     list,
-
-    listAll: (options: ListAllProductsOptions = {}) => {
-      const { pageSize, max, ...rest } = options;
-      return paginate<ProductFieldsFragment>(
-        ({ limit, offset }) => list({ ...rest, limit, offset }),
-        { pageSize, max },
-      );
-    },
   };
 };
 

@@ -5,14 +5,17 @@ import type {
   SubscriptionIntervalEnum,
 } from "./generated/enums.js";
 
+/** Any ISO code: the API may support a currency this release does not know yet. */
+export type Currency = CurrencyEnum | (string & {});
+
 /**
  * What the REST API sends and accepts. Amounts are integers in the minor unit,
- * dates are RFC 3339 strings.
+ * dates are RFC 3339 strings, and the ones you send need a time zone.
  */
 
 export interface OrderItem {
   id: string;
-  name: string;
+  name: string | null;
   price: number;
   qty: number;
   productId: string | null;
@@ -24,9 +27,9 @@ export interface Payment {
   orderId: string;
   status: PaymentStatusEnum;
   amount: number;
-  currency: CurrencyEnum;
-  /** The amount in the order's currency, when the two differ. */
-  orderCurrencyAmount: number | null;
+  currency: Currency;
+  /** The amount in the order's currency. */
+  orderCurrencyAmount: number;
   /** Sum of accepted refunds, updated as soon as one is accepted. */
   refundedAmount: number;
   isManual: boolean;
@@ -41,12 +44,12 @@ export interface Order {
   merchantId: string | null;
   title: string | null;
   price: number;
-  currency: CurrencyEnum;
+  currency: Currency;
   currentPrice: number;
   paidAmount: number;
   refundedAmount: number;
   remainingAmount: number;
-  customerId: string | null;
+  customerId: string;
   createdAt: string;
   items: OrderItem[];
   /** Every attempt, rejected ones included. */
@@ -68,7 +71,7 @@ export type CreateOrderInput = {
   merchantId?: string;
   title: string;
   price: number;
-  currency: CurrencyEnum;
+  currency: Currency;
   items?: Array<{ name: string; price: number; qty: number }>;
   /** Defaults to the project's address. */
   webhookUrl?: string;
@@ -85,10 +88,10 @@ export type CreateOrderInput = {
 export interface CreateManualPaymentInput {
   orderId: string;
   paymentMethodId: string;
-  /** Defaults to what is left to pay. */
+  /** In the order's currency. Defaults to what is left to pay. */
   amount?: number;
-  /** Defaults to the order's currency. */
-  currency?: CurrencyEnum;
+  /** What the customer paid in. Defaults to the order's currency. */
+  currency?: Currency;
   externalId?: string;
   ip?: string;
 }
@@ -106,17 +109,24 @@ export interface RefundPaymentResult {
 
 export interface Product {
   id: string;
-  externalId: string | null;
+  externalId: string;
   name: string;
   price: number;
-  currency: CurrencyEnum;
+  currency: Currency;
   imageUrl: string | null;
+}
+
+/** For example `{ months: 3 }`. */
+export interface CustomInterval {
+  days?: number;
+  weeks?: number;
+  months?: number;
+  years?: number;
 }
 
 export type SubscriptionInterval =
   | { interval: Exclude<SubscriptionIntervalEnum, "CUSTOM">; customInterval?: never }
-  /** For example `{ months: 3 }`. */
-  | { interval: "CUSTOM"; customInterval: Record<string, number> };
+  | { interval: "CUSTOM"; customInterval: CustomInterval };
 
 export type CreateSubscriptionInput = {
   customer: CustomerInput;
@@ -125,11 +135,24 @@ export type CreateSubscriptionInput = {
   paymentMethod: string;
   paymentInAdvance: boolean;
   webhookUrl: string;
-  currency?: CurrencyEnum;
+  currency?: Currency;
 } & SubscriptionInterval;
 
 export interface Subscription {
   id: string;
+  title: string | null;
+  status: "ACTIVE" | "PAST_DUE" | "SUSPENDED" | "CANCELLED" | "ENDED";
+  customerId: string;
+  interval: SubscriptionIntervalEnum;
+  customInterval: CustomInterval | null;
+  currency: Currency;
+  paymentMethod: string;
+  paymentInAdvance: boolean;
+  webhookUrl: string;
+  firstBillingDate: string;
+  currentBillingDate: string | null;
+  lastBillingDate: string | null;
+  createdAt: string;
 }
 
 export type CalculateSubscriptionPriceInput = {
@@ -152,9 +175,10 @@ export interface InsertSubscriptionItemInput {
   productId: string;
   name: string;
   imageUrl?: string;
-  details?: unknown;
+  details: Record<string, unknown>;
   startsAt: string;
-  prices: Array<{ price: number; qty: number }>;
+  /** Exactly one price. */
+  prices: [{ price: number; qty: number }];
 }
 
 export interface SubscriptionItem {
@@ -163,22 +187,22 @@ export interface SubscriptionItem {
   externalId: string | null;
   externalProductId: string | null;
   productId: string | null;
-  name: string;
-  price: number;
-  qty: number;
+  name: string | null;
+  price: number | null;
+  qty: number | null;
   details: unknown;
   startsAt: string;
   endsAt: string | null;
   isPaused: boolean;
-  product: { id: string; name: string; externalId: string | null } | null;
+  product: { id: string; name: string; externalId: string } | null;
   /** Future pauses only, earliest first. */
-  pauses: Array<{ id: string; startsAt: string; endsAt: string | null }>;
+  pauses: Array<{ id: string; startsAt: string; endsAt: string }>;
 }
 
 export interface GeneratedVoucher {
   id: string;
   code: string;
   startBalance: number;
-  currency: CurrencyEnum;
+  currency: Currency;
   endsAt: string | null;
 }

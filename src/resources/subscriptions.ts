@@ -218,7 +218,7 @@ const createItemsResource = (execute: GraphqlExecutor, rest: RestExecutor) => {
      */
     setEndsAt: (
       id: string,
-      endsAt: string | null,
+      endsAt: string,
       options?: RequestOptions,
     ): Promise<SubscriptionItem | null> =>
       nullIfMissing(

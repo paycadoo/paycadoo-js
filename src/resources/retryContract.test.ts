@@ -51,7 +51,7 @@ describe("retry contract over the real transport", () => {
 
   it.each([
     ["subscriptions.items.setEndsAt", (c: ReturnType<typeof createPaycadooClient>) =>
-      c.subscriptions.items.setEndsAt("i1", null)],
+      c.subscriptions.items.setEndsAt("i1", "2027-01-01T00:00:00Z")],
     ["subscriptions.items.end", (c: ReturnType<typeof createPaycadooClient>) =>
       c.subscriptions.items.end({ externalId: "device-1" })],
   ])("should allow retrying %s, which only writes a date", async (_name, call) => {

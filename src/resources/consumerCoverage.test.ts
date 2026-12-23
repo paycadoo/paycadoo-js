@@ -1,6 +1,35 @@
+import { readFileSync } from "node:fs";
+import { Ajv2020 } from "ajv/dist/2020.js";
+import formats from "ajv-formats";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import { createPaycadooClient, type PaycadooClient } from "../client.js";
 import { createFetchStub, jsonResponse } from "../testing/fetchStub.js";
+
+type Json = Record<string, any>;
+
+const document = parse(
+  readFileSync(new URL("../../schema/paycadoo-v2.yaml", import.meta.url), "utf8"),
+) as Json;
+const ajv = new Ajv2020({ strict: false, allErrors: true });
+formats.default(ajv);
+
+const errorsOf = (schema: unknown, value: unknown) => {
+  const validate = ajv.compile({ allOf: [schema], components: document.components });
+  validate(value);
+  return validate.errors ?? [];
+};
+
+/** The documented operation behind a request; exact paths win over `{id}`. */
+const operationFor = (method: string, path: string): Json => {
+  const matches = Object.keys(document.paths).filter((template) =>
+    new RegExp(`^${template.replace(/\{\w+\}/g, "[^/]+")}$`).test(path),
+  );
+  const template = matches.find((match) => !match.includes("{")) ?? matches[0];
+  const operation = template && document.paths[template][method.toLowerCase()];
+  if (!operation) throw new Error(`${method} ${path} is not in the API schema`);
+  return operation;
+};
 
 const ID = "3f2b8c1e-4d5a-4f8b-9c2d-1a2b3c4d5e6f";
 const DATE = "2027-01-01T00:00:00Z";
@@ -116,5 +145,16 @@ describe("consumer coverage", () => {
     expect(sent.map(({ url, init }) => `${init.method} ${url}`)).toEqual([
       expected.replace(" ", " https://api.example.test"),
     ]);
+
+    // The API refuses unknown parameters and fields, so both must be documented.
+    const { url, init, body } = sent[0]!;
+    const { pathname, searchParams } = new URL(url);
+    const operation = operationFor(String(init.method), pathname);
+    const documented = (operation.parameters ?? []).map((parameter: Json) => parameter.name);
+    expect(documented).toEqual(expect.arrayContaining([...searchParams.keys()]));
+    if (init.body !== undefined) {
+      const schema = operation.requestBody.content["application/json"].schema;
+      expect(errorsOf(schema, body)).toEqual([]);
+    }
   });
 });

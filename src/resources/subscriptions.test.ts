@@ -141,16 +141,16 @@ describe("subscriptions", () => {
   });
 
   describe("items.setEndsAt", () => {
-    it("should send null to clear the date, and may be retried", async () => {
+    it("should send the date, and may be retried", async () => {
       const { spy, subscriptions } = overRest(() => anItem());
 
-      await subscriptions.items.setEndsAt(ITEM_ID, null);
+      await subscriptions.items.setEndsAt(ITEM_ID, DATE);
 
       expect(spy.calls[0]).toMatchObject({
         method: "PATCH",
         path: "/v2/subscription-items/{id}",
         params: { id: ITEM_ID },
-        body: { endsAt: null },
+        body: { endsAt: DATE },
         options: { idempotent: true },
       });
     });

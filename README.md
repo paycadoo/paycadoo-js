@@ -223,6 +223,8 @@ decimals anywhere in this API, and none in this package.
 
 ## Subscriptions
 
+Dates you send need a time zone (`Z` or `+01:00`); one without it is refused.
+
 ```ts
 const { id } = await paycadoo.subscriptions.create({
   customer: { id: user.id, email: user.email, firstName: user.firstName, lastName: user.lastName },
@@ -590,7 +592,10 @@ npm run build
 request diff, and a fresh clone builds without a reachable API. CI fails if the generated output does
 not match the committed one.
 
-To refresh the schema:
+`schema/paycadoo-v2.yaml` is a copy of the REST schema (`apps/api/src/v2/schema.yaml` in the backend).
+The tests check every request the client sends against it.
+
+To refresh the GraphQL schema:
 
 ```bash
 PAYCADOO_API_KEY=… npm run schema:fetch

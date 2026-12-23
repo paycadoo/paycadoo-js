@@ -10,7 +10,10 @@ on:
 
 jobs:
   build_and_test:
-    runs-on: ubuntu-latest
+    # Zmienna repozytorium kieruje testy na runner z klastra dev (payticon-pay/backend,
+    # scripts/github-runner-dev.yaml). `publish_npm` zostaje na runnerze GitHuba: npm nie
+    # przyjmuje trusted publishing z własnych runnerów.
+    runs-on: ${{ github.actor != 'dependabot[bot]' && vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

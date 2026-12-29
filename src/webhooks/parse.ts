@@ -90,7 +90,7 @@ export const createWebhookVerifier = (options: WebhookVerifierOptions) => ({
 export type WebhookVerifier = ReturnType<typeof createWebhookVerifier>;
 
 /**
- * The only stable identity a delivery has.
+ * The key for work done once per order status.
  *
  * One state transition may be delivered **more than once**, and nothing in the
  * body tells a repeat apart: no nonce, no timestamp, no delivery id. So the SDK

@@ -382,7 +382,7 @@ app.post("/webhooks/pay", async (req, res) => {
     await saveOrderState(tx, order); // copy the status and the amounts; safe to repeat
     // The key comes from the order just read, not from the event: a late delivery of
     // an earlier status may already read a paid order.
-    const first = await claimOnce(tx, eventKey({ order })); // insert on a unique key
+    const first = await claimOnce(tx, eventKey({ order })); // ON CONFLICT DO NOTHING
     if (first) await onStatusReached(tx, order); // once per status: release the goods, …
   });
 
@@ -396,7 +396,7 @@ app.post("/webhooks/pay", async (req, res) => {
 | `createWebhookVerifier({ secret })` | The same, with the secret closed over |
 | `verifyWebhookSignature(secret, type, order, signature)` | Constant-time signature check |
 | `computeWebhookSignature(secret, type, order)` | The signature the producer would send |
-| `eventKey(event)` | `"<order.id>:<order.status>"` — the only stable identity a delivery has |
+| `eventKey({ order })` | `"<order.id>:<order.status>"` — the key for work done once per order status |
 | `parseFailNotification(body)` | Parses Paycadoo's give-up notification |
 
 `WebhookOrder`, `WebhookPayment`, `WebhookRefund` and `WebhookCustomer` describe the body as it is sent.
@@ -422,7 +422,7 @@ handled twice.
 
 A key that is already there does not always mean a repeat: a partial refund leaves the order `PAID` and
 is delivered under the same key. That is why the amounts are copied every time. Two deliveries can also
-overlap, so do not let an older read move your order back to an earlier status.
+overlap, so when your order already has a later status, skip both the copy and the one-time work.
 
 Do not store the key in a step of its own before the work. If the work then fails, the next delivery
 finds the key, is skipped as a repeat, and a paid order is lost. Work that cannot join the transaction,

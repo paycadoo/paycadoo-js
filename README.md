@@ -372,14 +372,18 @@ app.post("/webhooks/pay", async (req, res) => {
     return res.status(200).end();
   }
 
-  const claimed = await claimOnce(eventKey(result.event)); // one atomic write, your side
-  if (!claimed) {
-    logger.info({ key: eventKey(result.event) }, "duplicate delivery, skipped");
-    return res.status(200).end();
-  }
+  // Re-read first; see below. An error here or in the transaction has to end in a
+  // 5xx, so that Paycadoo delivers the event again. Express 5 does that by itself;
+  // in Express 4 pass the error to `next`.
+  const order = await paycadoo.orders.get(result.event.order.id);
+  if (!order) throw new Error(`Order ${result.event.order.id} not found`);
 
-  const order = await paycadoo.orders.get(result.event.order.id); // re-read; see below
-  await handlePaidOrder(order!);
+  await db.transaction(async (tx) => {
+    const claimed = await claimOnce(tx, eventKey(result.event)); // insert on a unique key
+    if (!claimed) return; // a repeat of a delivery that was fully handled
+    await applyOrderChange(tx, order); // your own rows, in the same transaction
+  });
+
   res.status(200).end();
 });
 ```
@@ -404,9 +408,17 @@ no nonce, no timestamp and no delivery id, so **a duplicate cannot be detected f
 This package therefore does not deduplicate. It gives you the key, and the gate is yours:
 
 1. verify the signature,
-2. **claim `eventKey(event)` with one atomic write** — a unique index, an upsert, a conditional
-   update — before anything with side effects,
-3. only then do the work.
+2. re-read the order with `orders.get()`,
+3. in **one transaction**, store `eventKey(event)` under a unique index and make your own changes; when
+   the key is already there, change nothing,
+4. answer 200 only after the transaction has committed.
+
+Do not store the key in a step of its own before the work. If the work then fails, the next delivery
+finds the key, is skipped as a repeat, and a paid order is lost. Work that cannot join the transaction,
+such as an e-mail or a call to another service, belongs in a job that the transaction stores.
+
+A project on the `NO_TIMEOUT` strategy gets each delivery only once, so there a failed handler is not
+repeated: read the orders you still wait for with `orders.get()`.
 
 A `SELECT` followed by an `INSERT` is not a gate; two concurrent deliveries both pass it.
 

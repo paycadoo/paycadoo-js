@@ -95,8 +95,9 @@ export type WebhookVerifier = ReturnType<typeof createWebhookVerifier>;
  * One state transition may be delivered **more than once**, and nothing in the
  * body tells a repeat apart: no nonce, no timestamp, no delivery id. So the SDK
  * cannot deduplicate for you; it can only hand you the key to deduplicate on.
- * Claim it with one atomic write of your own before doing anything with side
- * effects.
+ * Store it under a unique index in the same transaction as your own changes: a
+ * key stored before work that then fails makes the next delivery look like a
+ * repeat, and the order is lost.
  */
 export const eventKey = (event: {
   order: { id: string; status: string };

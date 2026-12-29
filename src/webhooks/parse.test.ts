@@ -1,11 +1,13 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { PaycadooConfigError } from "../errors.js";
 import {
   createWebhookVerifier,
   eventKey,
   parseFailNotification,
   parseWebhookEvent,
 } from "./parse.js";
+import { verifyWebhookSignature } from "./signature.js";
 
 const SECRET = "project-secret";
 const ORDER_ID = "3f2b8c1e-4d5a-4f8b-9c2d-1a2b3c4d5e6f";
@@ -28,6 +30,35 @@ const anEvent = (overrides: Record<string, unknown> = {}) => {
   };
   return { type: "order", order, signature: sign(order) };
 };
+
+describe("an unusable webhook secret", () => {
+  const unusable: [string, unknown][] = [
+    ["empty", ""],
+    ["blank", "  "],
+    ["missing", undefined],
+  ];
+
+  it.each(unusable)("should make createWebhookVerifier throw when it is %s", (_name, secret) => {
+    expect(() => createWebhookVerifier({ secret: secret as string })).toThrow(PaycadooConfigError);
+  });
+
+  it.each(unusable)("should make parseWebhookEvent throw when it is %s", (_name, secret) => {
+    expect(() => parseWebhookEvent("not json", { secret: secret as string })).toThrow(
+      PaycadooConfigError,
+    );
+  });
+
+  it("should not accept a delivery signed with an empty key", () => {
+    const { order } = anEvent();
+    const signature = createHmac("sha256", "")
+      .update(["order", order.id, order.status, order.price, order.currency].join("|"))
+      .digest("hex");
+
+    expect(() => verifyWebhookSignature("", "order", order, signature)).toThrow(
+      PaycadooConfigError,
+    );
+  });
+});
 
 describe("parseWebhookEvent", () => {
   it("should accept a delivery signed with the project secret", () => {

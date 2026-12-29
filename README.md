@@ -392,12 +392,15 @@ app.post("/webhooks/pay", async (req, res) => {
 
 | Export | Description |
 |---|---|
-| `parseWebhookEvent(body, { secret })` | Verifies and parses; returns a result, never throws |
+| `parseWebhookEvent(body, { secret })` | Verifies and parses; returns a result, throws only on an empty `secret` |
 | `createWebhookVerifier({ secret })` | The same, with the secret closed over |
 | `verifyWebhookSignature(secret, type, order, signature)` | Constant-time signature check |
 | `computeWebhookSignature(secret, type, order)` | The signature the producer would send |
 | `eventKey({ order })` | `"<order.id>:<order.status>"` — the key for work done once per order status |
 | `parseFailNotification(body)` | Parses Paycadoo's give-up notification |
+
+An empty or missing secret throws `PaycadooConfigError`; `createWebhookVerifier` does it at once, so a
+missing environment variable shows up at startup.
 
 `WebhookOrder`, `WebhookPayment`, `WebhookRefund` and `WebhookCustomer` describe the body as it is sent.
 It is not the `Order` that `orders.get()` returns: the fields differ.

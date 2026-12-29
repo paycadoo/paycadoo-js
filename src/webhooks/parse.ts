@@ -1,4 +1,4 @@
-import { verifyWebhookSignature } from "./signature.js";
+import { assertWebhookSecret, verifyWebhookSignature } from "./signature.js";
 import type {
   FailNotificationParseResult,
   WebhookEvent,
@@ -40,7 +40,8 @@ const toJson = (
  * Returns a result rather than throwing, unlike the rest of this package: a
  * broken webhook is an expected outcome, and the receiver has to answer `200`
  * either way. A `5xx` makes Paycadoo redeliver a permanently broken payload
- * for days.
+ * for days. The one exception is an empty or missing `secret`: that is a broken
+ * configuration, not a broken delivery, and throws `PaycadooConfigError`.
  *
  * The signature covers **field values**, not the raw bytes, so an already-parsed
  * body is just as valid as the raw string — you do not need raw-body plumbing in
@@ -50,6 +51,8 @@ export const parseWebhookEvent = (
   body: WebhookBody,
   { secret }: WebhookVerifierOptions,
 ): WebhookParseResult => {
+  assertWebhookSecret(secret);
+
   const parsed = toJson(body);
   if (!parsed.ok) return { ok: false, reason: "invalid_json", message: parsed.message };
 
@@ -82,10 +85,16 @@ export const parseWebhookEvent = (
   };
 };
 
-/** Closes over the secret so a route handler carries it once. */
-export const createWebhookVerifier = (options: WebhookVerifierOptions) => ({
-  parse: (body: WebhookBody): WebhookParseResult => parseWebhookEvent(body, options),
-});
+/**
+ * Closes over the secret so a route handler carries it once. Throws
+ * `PaycadooConfigError` at once when the secret is empty or missing.
+ */
+export const createWebhookVerifier = (options: WebhookVerifierOptions) => {
+  assertWebhookSecret(options.secret);
+  return {
+    parse: (body: WebhookBody): WebhookParseResult => parseWebhookEvent(body, options),
+  };
+};
 
 export type WebhookVerifier = ReturnType<typeof createWebhookVerifier>;
 

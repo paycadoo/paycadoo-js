@@ -758,11 +758,12 @@ npm run schema:fetch
 ## Releasing
 
 1. Set the version with `npm version <patch|minor|major> --no-git-tag-version` and merge it to `main`.
-2. From an up-to-date `main`, run `npm publish`. It runs the type check, the tests and the build first.
-3. Only then push the `v<version>` tag of that commit. CI repeats the checks and creates the GitHub
-   release.
+2. Push the `v<version>` tag of that commit on `main`.
 
-In this order, a tag never names a version that npm does not have.
+CI then runs the checks, publishes the package to npm and creates the GitHub release. It refuses a tag
+that does not match `package.json` or is not on `main`. There is no npm token: npm trusts the workflow
+file `ci-publish.yml` of this repository, so renaming the file or the repository needs a change on npm
+too. A published version cannot be replaced.
 
 ## License
 

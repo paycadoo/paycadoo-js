@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { createPaycadooClient } from "../client.js";
 import {
@@ -48,6 +49,27 @@ describe("createSender", () => {
 
       expect(stub.calls[0]?.headers["x-api-key"]).toBe("test-key");
       expect(stub.calls[0]?.headers["x-tenant"]).toBe("acme");
+    });
+
+    it("should introduce itself with the version from package.json", async () => {
+      const { version } = JSON.parse(
+        readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
+      ) as { version: string };
+      const { client, stub } = clientWith([jsonResponse(ORDER)]);
+
+      await client.orders.get("o1");
+
+      expect(stub.calls[0]?.headers["user-agent"]).toBe(`paycadoo-js/${version}`);
+    });
+
+    it("should send only the caller's User-Agent when there is one", async () => {
+      const { client, stub } = clientWith([jsonResponse(ORDER)], {
+        headers: { "User-Agent": "my-shop/2" },
+      });
+
+      await client.orders.get("o1");
+
+      expect(new Headers(stub.calls[0]?.headers).get("user-agent")).toBe("my-shop/2");
     });
   });
 

@@ -1,17 +1,18 @@
 import {
-  CreatePaymentDocument,
   ForceRefreshPaymentDocument,
   GetPaymentParametersDocument,
   ListPaymentsByOrderDocument,
   ListPaymentsDocument,
-  type CreatePaymentInput,
   type GetPaymentParametersInput,
   type ListPaymentsQueryVariables,
   type PaymentFieldsFragment,
   type PaymentWithRefundsFragment,
 } from "../generated/graphql.js";
+import { DEFAULT_PAYMENT_TIMEOUT_MS } from "../constants.js";
+import { PaycadooConfigError } from "../errors.js";
 import type {
   CreateManualPaymentInput,
+  CreatePaymentInput,
   Payment,
   RefundPaymentInput,
   RefundPaymentResult,
@@ -32,10 +33,44 @@ export interface ListPaymentsOptions extends ListOptions {
 
 export interface CreatePaymentResult {
   paymentId: string;
-  redirectUrl?: string | null;
-  redirectIframeAllowed?: boolean | null;
-  payment?: PaymentFieldsFragment | null;
+  /** Send the buyer here. `null` when there is nowhere to redirect. */
+  redirectUrl: string | null;
+  /** Whether `redirectUrl` may be shown in an iframe. */
+  redirectIframeAllowed: boolean | null;
+  /** Why the provider rejected the payment. */
+  rejectReason: string | null;
+  payment: Payment;
 }
+
+export interface CreatePaymentOptions extends RequestOptions {
+  /**
+   * Your name for this attempt to pay, 1 to 255 printable ASCII characters. A
+   * repeat under the same key returns the first payment instead of a second one.
+   */
+  idempotencyKey?: string;
+}
+
+/** The payment and the provider's answer, in one object as the API sends them. */
+type StartedPayment = Payment &
+  Pick<CreatePaymentResult, "redirectUrl" | "redirectIframeAllowed" | "rejectReason">;
+
+/** No space at either end: HTTP trims it, and the server would see another key. */
+const isIdempotencyKey = (key: unknown): key is string =>
+  typeof key === "string" &&
+  key.length <= 255 &&
+  /^[\x20-\x7e]+$/.test(key) &&
+  key.trim() === key;
+
+/** Two spellings of one header would be sent joined, as some third key. */
+const withIdempotencyKey = (
+  headers: Record<string, string> = {},
+  key: string,
+): Record<string, string> => ({
+  ...Object.fromEntries(
+    Object.entries(headers).filter(([name]) => name.toLowerCase() !== "idempotency-key"),
+  ),
+  "Idempotency-Key": key,
+});
 
 export const createPaymentsResource = (execute: GraphqlExecutor, rest: RestExecutor) => ({
   get: (id: string, options?: RequestOptions): Promise<Payment | null> =>
@@ -73,22 +108,41 @@ export const createPaymentsResource = (execute: GraphqlExecutor, rest: RestExecu
   },
 
   /**
-   * Takes a payment.
+   * Starts a payment with the chosen method and says where to send the buyer.
    *
-   * **This mutation is never retried by the SDK.** If it times out, the charge
-   * may still have gone through — reconcile with `payments.listByOrder(orderId)`
-   * before you attempt it again.
+   * Repeated on its own only with an `idempotencyKey`, always under that same
+   * key. Without one it is sent once, whatever `idempotent` says: after a
+   * timeout the charge may still go through, so look at the order's `payments`
+   * before you try again.
+   *
+   * A payment the provider rejected at once is a result, not an error: its
+   * `payment.status` is `REJECTED` and `rejectReason` says why.
    */
   create: async (
-    input: CreatePaymentInput,
-    options?: RequestOptions,
+    { orderId, ...body }: CreatePaymentInput,
+    options: CreatePaymentOptions = {},
   ): Promise<CreatePaymentResult> => {
-    const { createPayment } = await execute(
-      CreatePaymentDocument,
-      { input },
-      withRetryStance(NEVER_RETRY, options),
-    );
-    return createPayment;
+    const { idempotencyKey, ...request } = options;
+    if (idempotencyKey !== undefined && !isIdempotencyKey(idempotencyKey)) {
+      throw new PaycadooConfigError(
+        "payments.create needs an `idempotencyKey` of 1 to 255 printable ASCII characters",
+      );
+    }
+
+    const { redirectUrl, redirectIframeAllowed, rejectReason, ...payment } =
+      await rest<StartedPayment>(
+        { method: "POST", path: "/v2/orders/{id}/payments", params: { id: orderId }, body },
+        {
+          ...request,
+          timeoutMs: request.timeoutMs ?? DEFAULT_PAYMENT_TIMEOUT_MS,
+          totalTimeoutMs: request.totalTimeoutMs ?? DEFAULT_PAYMENT_TIMEOUT_MS,
+          idempotent: idempotencyKey !== undefined && request.idempotent !== false,
+          ...(idempotencyKey === undefined
+            ? {}
+            : { headers: withIdempotencyKey(request.headers, idempotencyKey) }),
+        },
+      );
+    return { paymentId: payment.id, redirectUrl, redirectIframeAllowed, rejectReason, payment };
   },
 
   /**

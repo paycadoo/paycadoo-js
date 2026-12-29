@@ -212,10 +212,7 @@ const createItemsResource = (execute: GraphqlExecutor, rest: RestExecutor) => {
         withRetryStance(NEVER_RETRY, options),
       ),
 
-    /**
-     * Sets one item's end date. Writing the same value twice lands in the same
-     * state, so this may be retried.
-     */
+    /** Sets one item's end date. Never retried on its own. */
     setEndsAt: (
       id: string,
       endsAt: string,
@@ -229,14 +226,15 @@ const createItemsResource = (execute: GraphqlExecutor, rest: RestExecutor) => {
             params: { id },
             body: { endsAt },
           },
-          withRetryStance(SAFE_TO_RETRY, options),
+          withRetryStance(NEVER_RETRY, options),
         ),
       ),
 
     /**
      * Ends the matching items that have not ended yet, as of now unless a date
      * is given, and returns how many changed. Items that already ended keep
-     * their date. Retryable for the same reason as `setEndsAt`.
+     * their date. Never retried on its own: a late repeat could end an item
+     * added in the meantime.
      */
     end: async (
       filter: EndSubscriptionItemsFilter,
@@ -264,7 +262,7 @@ const createItemsResource = (execute: GraphqlExecutor, rest: RestExecutor) => {
           // Without `endsAt` the server's own "now" applies.
           body: { ...named, onlyWithoutEndDate, endsAt },
         },
-        withRetryStance(SAFE_TO_RETRY, options),
+        withRetryStance(NEVER_RETRY, options),
       );
       return ended;
     },

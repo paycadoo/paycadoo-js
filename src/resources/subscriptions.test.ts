@@ -141,7 +141,7 @@ describe("subscriptions", () => {
   });
 
   describe("items.setEndsAt", () => {
-    it("should send the date, and may be retried", async () => {
+    it("should send the date, never retried", async () => {
       const { spy, subscriptions } = overRest(() => anItem());
 
       await subscriptions.items.setEndsAt(ITEM_ID, DATE);
@@ -151,7 +151,7 @@ describe("subscriptions", () => {
         path: "/v2/subscription-items/{id}",
         params: { id: ITEM_ID },
         body: { endsAt: DATE },
-        options: { idempotent: true },
+        options: { idempotent: false },
       });
     });
 
@@ -172,7 +172,7 @@ describe("subscriptions", () => {
       expect(spy.calls[0]).toMatchObject({
         method: "POST",
         path: "/v2/subscription-items/end",
-        options: { idempotent: true },
+        options: { idempotent: false },
       });
       expect(JSON.parse(JSON.stringify(spy.calls[0]?.body))).toEqual({
         externalId: "device-1",

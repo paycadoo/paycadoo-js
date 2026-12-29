@@ -178,7 +178,7 @@ export const createOrdersResource = (execute: GraphqlExecutor, rest: RestExecuto
 
     /**
      * Sets titles on orders that have none, and returns how many changed. An
-     * order that already has a title is left alone, so this may be retried.
+     * order that already has a title is left alone. Never retried on its own.
      */
     fillEmptyTitles: async (
       orders: ReadonlyArray<{ id: string; title: string }>,
@@ -188,7 +188,7 @@ export const createOrdersResource = (execute: GraphqlExecutor, rest: RestExecuto
 
       const { updated } = await rest<{ updated: number }>(
         { method: "POST", path: "/v2/orders/fill-titles", body: { orders } },
-        withRetryStance(SAFE_TO_RETRY, options),
+        withRetryStance(NEVER_RETRY, options),
       );
       return updated;
     },

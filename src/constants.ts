@@ -10,6 +10,12 @@ export const DEFAULT_TIMEOUT_MS = 10_000;
 /** Deadline for a call as a whole, retries and backoff included. */
 export const DEFAULT_TOTAL_TIMEOUT_MS = 30_000;
 
+/**
+ * Both deadlines of `payments.create`. A provider may take over a minute to
+ * answer, and giving up earlier loses the outcome of a payment that goes on.
+ */
+export const DEFAULT_PAYMENT_TIMEOUT_MS = 90_000;
+
 /** Attempts for a retryable call, the first one included. */
 export const DEFAULT_MAX_ATTEMPTS = 3;
 

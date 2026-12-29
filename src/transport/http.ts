@@ -37,25 +37,40 @@ const truncate = (text: string | undefined): string | undefined =>
     : text;
 
 /**
- * Reads `{ code, message, errors }` out of an error response. Anything else, a
- * proxy's HTML page for one, yields nothing and leaves only the status.
+ * Reads `{ code, message, errors, paymentId, requestId }` out of an error
+ * response. Anything else, a proxy's HTML page for one, yields nothing and
+ * leaves only the status.
  */
 const parseErrorBody = (
   text: string | undefined,
-): { code?: string; reason?: string; details?: unknown } => {
+): {
+  code?: string;
+  reason?: string;
+  details?: unknown;
+  paymentId?: string;
+  requestId?: string;
+} => {
   if (!text) return {};
   try {
     const body: unknown = JSON.parse(text);
     if (typeof body !== "object" || body === null) return {};
-    const { code, message, errors } = body as Record<string, unknown>;
+    const { code, message, errors, paymentId, requestId } = body as Record<string, unknown>;
     return {
       ...(typeof code === "string" ? { code } : {}),
       ...(typeof message === "string" ? { reason: message } : {}),
       ...(errors === undefined ? {} : { details: errors }),
+      ...(typeof paymentId === "string" ? { paymentId } : {}),
+      ...(typeof requestId === "string" && requestId ? { requestId } : {}),
     };
   } catch {
     return {};
   }
+};
+
+/** The server's own request id, when it sends one; it is the one in its logs. */
+const answeredRequestId = (response: Response): { requestId?: string } => {
+  const requestId = response.headers.get("x-request-id");
+  return requestId ? { requestId } : {};
 };
 
 export const resolveUrl = (endpoint: string, path: string): URL => {
@@ -205,10 +220,18 @@ export const createSender = (options: PaycadooClientOptions): HttpSender => {
           response.status,
           response.statusText,
           truncate(text),
-          { ...context, attempts: attempt, ...parseErrorBody(text) },
+          {
+            ...context,
+            ...answeredRequestId(response),
+            attempts: attempt,
+            ...parseErrorBody(text),
+          },
         );
 
-        if (attempt >= attempts || !isRetryableStatus(response.status)) {
+        // An error that names a payment is the outcome of that payment. Asking
+        // again would only trade the reason for `PAYMENT_IN_PROGRESS`.
+        const final = error.paymentId !== undefined || !isRetryableStatus(response.status);
+        if (attempt >= attempts || final) {
           fail(error, attempt);
         }
 
@@ -219,7 +242,11 @@ export const createSender = (options: PaycadooClientOptions): HttpSender => {
       const succeededAttempt = attempt;
       return {
         response,
-        context: { ...context, attempts: succeededAttempt },
+        context: {
+          ...context,
+          ...answeredRequestId(response),
+          attempts: succeededAttempt,
+        },
         fail: (error) => fail(error, succeededAttempt),
         succeed: () =>
           logger?.debug(

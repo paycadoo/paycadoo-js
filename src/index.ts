@@ -6,6 +6,7 @@ export {
   DEFAULT_GRAPHQL_PATH,
   DEFAULT_MAX_ATTEMPTS,
   DEFAULT_PAGE_SIZE,
+  DEFAULT_PAYMENT_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
   DEFAULT_TOTAL_TIMEOUT_MS,
 } from "./constants.js";
@@ -44,6 +45,7 @@ export type {
   OrdersResource,
 } from "./resources/orders.js";
 export type {
+  CreatePaymentOptions,
   CreatePaymentResult,
   ListPaymentsOptions,
   PaymentsResource,

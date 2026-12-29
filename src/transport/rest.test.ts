@@ -172,6 +172,37 @@ describe("createRestExecutor", () => {
       expect(error).toMatchObject({ status: 403, code: undefined, body: "<html>" });
     });
 
+    it("should name the payment the error is about, also when serialized", async () => {
+      const { rest } = restWith([apiError(409, "PAYMENT_IN_PROGRESS", { paymentId: "p1" })]);
+
+      const error = await rest(GET_ORDER).catch((e: unknown) => e);
+
+      expect(error).toMatchObject({ paymentId: "p1" });
+      expect(JSON.parse(JSON.stringify(error))).toMatchObject({ paymentId: "p1" });
+    });
+
+    it("should not repeat a request whose error names a payment", async () => {
+      const { rest, stub } = restWith([apiError(502, "UNKNOWN", { paymentId: "p1" })]);
+
+      await rest(GET_ORDER).catch(() => undefined);
+
+      expect(stub.calls).toHaveLength(1);
+    });
+
+    it.each([
+      ["the body", { requestId: "from-body" }, {}, "from-body"],
+      ["the header", {}, { "x-request-id": "from-header" }, "from-header"],
+      ["the request, when the server sends none", {}, {}, "sent"],
+    ])("should take the request id from %s", async (_name, extra, headers, expected) => {
+      const { rest } = restWith([
+        jsonResponse({ code: "ORDER_NOT_FOUND", message: "x", ...extra }, { status: 404, headers }),
+      ]);
+
+      await expect(rest(GET_ORDER, { requestId: "sent" })).rejects.toMatchObject({
+        requestId: expected,
+      });
+    });
+
     it("should reject a success that is not JSON", async () => {
       const { rest } = restWith([new Response("<html>")]);
 

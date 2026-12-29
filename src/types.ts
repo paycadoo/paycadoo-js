@@ -54,7 +54,10 @@ export interface RequestOptions {
   timeoutMs?: number;
   totalTimeoutMs?: number;
   headers?: Record<string, string>;
-  /** Sent as `x-request-id` and attached to every error raised for this call. */
+  /**
+   * Sent as `x-request-id` and attached to every error raised for this call,
+   * unless the server answers with an id of its own.
+   */
   requestId?: string;
 }
 

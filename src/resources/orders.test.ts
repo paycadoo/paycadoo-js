@@ -122,7 +122,7 @@ describe("orders", () => {
       expect(spy.calls[0]).toMatchObject({
         path: "/v2/orders/fill-titles",
         body: { orders: titles },
-        options: { idempotent: true },
+        options: { idempotent: false },
       });
     });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PaycadooHttpError } from "../errors.js";
+import { PaycadooConfigError, PaycadooHttpError } from "../errors.js";
 import { createPaymentsResource } from "./payments.js";
 import { createExecutorSpy } from "../testing/executorSpy.js";
 import { createRestSpy } from "../testing/restSpy.js";
@@ -96,18 +96,127 @@ describe("payments", () => {
     });
   });
 
-  describe("retry stance", () => {
-    it("should never retry taking a payment", async () => {
-      const spy = createExecutorSpy(() => ({
-        createPayment: { paymentId: PAYMENT_ID },
+  describe("create", () => {
+    const INPUT = {
+      orderId: ORDER_ID,
+      paymentMethodId: "blik",
+      ip: "203.0.113.7",
+      userAgentHeader: "Mozilla/5.0",
+      acceptHeader: "text/html",
+      paymentMethodData: { blikCode: "123456" },
+    };
+    const PAYMENT = {
+      id: PAYMENT_ID,
+      orderId: ORDER_ID,
+      status: "PENDING",
+      amount: 100,
+      currency: "PLN",
+      orderCurrencyAmount: 100,
+      refundedAmount: 0,
+      isManual: false,
+      paymentMethodId: "blik",
+      externalId: null,
+      createdAt: "2027-01-01T00:00:00Z",
+    };
+    const starting = (answer: object = {}) => {
+      const spy = createRestSpy(() => ({
+        ...PAYMENT,
+        redirectUrl: null,
+        redirectIframeAllowed: null,
+        rejectReason: null,
+        ...answer,
       }));
-      const payments = createPaymentsResource(spy.execute, noRest);
+      return { spy, payments: createPaymentsResource(noGraphql, spy.rest) };
+    };
 
-      await payments.create({ orderId: ORDER_ID } as never);
+    it("should put the order in the path and split the answer from the payment", async () => {
+      const { spy, payments } = starting({
+        redirectUrl: "https://psp.test/pay",
+        redirectIframeAllowed: true,
+      });
 
-      expect(spy.callTo("CreatePayment")[0]?.options).toMatchObject({ idempotent: false });
+      await expect(payments.create(INPUT)).resolves.toEqual({
+        paymentId: PAYMENT_ID,
+        redirectUrl: "https://psp.test/pay",
+        redirectIframeAllowed: true,
+        rejectReason: null,
+        payment: PAYMENT,
+      });
+      const { orderId: _orderId, ...body } = INPUT;
+      expect(spy.calls[0]).toMatchObject({
+        method: "POST",
+        path: "/v2/orders/{id}/payments",
+        params: { id: ORDER_ID },
+      });
+      expect(spy.calls[0]?.body).toEqual(body);
     });
 
+    it("should hand back a rejected payment rather than throw", async () => {
+      const { payments } = starting({ status: "REJECTED", rejectReason: "BLIK_INVALID_CODE" });
+
+      await expect(payments.create(INPUT)).resolves.toMatchObject({
+        rejectReason: "BLIK_INVALID_CODE",
+        payment: { status: "REJECTED" },
+      });
+    });
+
+    it("should wait 90 seconds unless the call says otherwise", async () => {
+      const { spy, payments } = starting();
+
+      await payments.create(INPUT);
+      await payments.create(INPUT, { timeoutMs: undefined, totalTimeoutMs: 120_000 });
+      await payments.create(INPUT, { timeoutMs: 5_000 });
+
+      expect(spy.calls.map(({ options }) => [options?.timeoutMs, options?.totalTimeoutMs])).toEqual([
+        [90_000, 90_000],
+        [90_000, 120_000],
+        [5_000, 90_000],
+      ]);
+    });
+
+    it("should let the key replace an Idempotency-Key among the caller's headers", async () => {
+      const { spy, payments } = starting();
+
+      await payments.create(INPUT, {
+        idempotencyKey: "attempt-1",
+        headers: { "idempotency-key": "other", "x-tenant": "acme" },
+      });
+
+      expect(spy.calls[0]?.options?.headers).toEqual({
+        "x-tenant": "acme",
+        "Idempotency-Key": "attempt-1",
+      });
+    });
+
+    it.each([["a", "a"], ["255 characters", "k".repeat(255)], ["an inner space", "a b"]])(
+      "should accept %s as a key",
+      async (_name, idempotencyKey) => {
+        const { spy, payments } = starting();
+
+        await payments.create(INPUT, { idempotencyKey });
+
+        expect(spy.calls[0]?.options).toMatchObject({ idempotent: true });
+      },
+    );
+
+    it.each([
+      ["an empty key", ""],
+      ["256 characters", "k".repeat(256)],
+      ["a line break", "a\nb"],
+      ["a letter outside ASCII", "płatność"],
+      ["a blank, which HTTP trims away", " "],
+      ["null", null],
+    ])("should refuse %s and send nothing", async (_name, idempotencyKey) => {
+      const { spy, payments } = starting();
+
+      await expect(
+        payments.create(INPUT, { idempotencyKey: idempotencyKey as string }),
+      ).rejects.toThrow(PaycadooConfigError);
+      expect(spy.calls).toHaveLength(0);
+    });
+  });
+
+  describe("retry stance", () => {
     it("should allow retrying a refresh, which only re-reads the provider", async () => {
       const spy = createExecutorSpy(() => ({ forceRefreshPayment: { paymentId: PAYMENT_ID } }));
 

@@ -11,7 +11,10 @@ export interface PaycadooGraphQLErrorEntry {
 }
 
 export interface PaycadooErrorContext {
-  /** Value of `x-request-id` sent with the request; correlates client and server logs. */
+  /**
+   * The server's id of the request when it answered with one, otherwise the
+   * `x-request-id` sent; correlates client and server logs.
+   */
   readonly requestId?: string;
   /** Name of the GraphQL operation, when the document carried one. */
   readonly operationName?: string;
@@ -80,6 +83,8 @@ export class PaycadooHttpError extends PaycadooError {
   readonly code: PaycadooErrorCode | undefined;
   /** `errors` from the response body: what exactly failed validation. */
   readonly details: unknown;
+  /** The payment the error is about, when the API named one. */
+  readonly paymentId: string | undefined;
 
   constructor(
     status: number,
@@ -89,6 +94,7 @@ export class PaycadooHttpError extends PaycadooError {
       readonly code?: PaycadooErrorCode;
       readonly reason?: string;
       readonly details?: unknown;
+      readonly paymentId?: string;
     } = {},
   ) {
     const summary = `Paycadoo responded with HTTP ${status} ${statusText}`.trim();
@@ -98,10 +104,17 @@ export class PaycadooHttpError extends PaycadooError {
     this.body = body;
     this.code = context.code;
     this.details = context.details;
+    this.paymentId = context.paymentId;
   }
 
   override toJSON(): Record<string, unknown> {
-    return { ...super.toJSON(), status: this.status, code: this.code, body: this.body };
+    return {
+      ...super.toJSON(),
+      status: this.status,
+      code: this.code,
+      paymentId: this.paymentId,
+      body: this.body,
+    };
   }
 }
 

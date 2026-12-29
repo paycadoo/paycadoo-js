@@ -85,6 +85,45 @@ export type CreateOrderInput = {
   | { customerId: string; customer?: never }
 );
 
+/** Data of the chosen payment method. Fields of other methods are ignored. */
+export interface PaymentMethodData {
+  /** Six digits from the buyer's banking app. `blik` needs this or `paymentTokenId`. */
+  blikCode?: string;
+  /** Remember BLIK for this buyer, with `blikCode`. */
+  blikSave?: boolean;
+  googlePayToken?: string;
+  applePayToken?: string;
+  /** From the card iframe. Card numbers are not accepted. */
+  cardOneTimeToken?: string;
+  /** Save the card for this buyer under this name. */
+  cardSaveName?: string;
+  /** A card or BLIK the buyer of the order saved before. */
+  paymentTokenId?: string;
+  voucherCode?: string;
+  dcbPhoneNumber?: string;
+  mbwayPhoneNumber?: string;
+}
+
+export interface CreatePaymentInput {
+  orderId: string;
+  paymentMethodId: string;
+  /** IP address of the buyer, not of your server. */
+  ip: string;
+  /** `User-Agent` header of the buyer's browser. */
+  userAgentHeader: string;
+  /** `Accept` header of the buyer's browser. */
+  acceptHeader: string;
+  /** In the order's currency. Defaults to what is left to pay. */
+  amount?: number;
+  /** Currency of the payment. Defaults to the order's currency. */
+  currency?: Currency;
+  /** Device fingerprint identifier of the buyer. */
+  fingerprint?: string;
+  /** Page the buyer started the payment on. */
+  referrer?: string;
+  paymentMethodData?: PaymentMethodData;
+}
+
 export interface CreateManualPaymentInput {
   orderId: string;
   paymentMethodId: string;

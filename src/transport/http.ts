@@ -23,39 +23,46 @@ import {
 /** Response bodies are logged on failure, so they are capped rather than whole. */
 const MAX_LOGGED_BODY = 2_048;
 
-const readBody = async (response: Response): Promise<string | undefined> => {
-  try {
-    return await response.text();
-  } catch {
-    return undefined;
-  }
-};
-
 const truncate = (text: string | undefined): string | undefined =>
   text !== undefined && text.length > MAX_LOGGED_BODY
     ? `${text.slice(0, MAX_LOGGED_BODY)}…`
     : text;
 
 /**
- * Reads `{ code, message, errors }` out of an error response. Anything else, a
- * proxy's HTML page for one, yields nothing and leaves only the status.
+ * Reads `{ code, message, errors, paymentId, requestId }` out of an error
+ * response. Anything else, a proxy's HTML page for one, yields nothing and
+ * leaves only the status.
  */
 const parseErrorBody = (
   text: string | undefined,
-): { code?: string; reason?: string; details?: unknown } => {
+): {
+  code?: string;
+  reason?: string;
+  details?: unknown;
+  paymentId?: string;
+  requestId?: string;
+} => {
   if (!text) return {};
   try {
     const body: unknown = JSON.parse(text);
     if (typeof body !== "object" || body === null) return {};
-    const { code, message, errors } = body as Record<string, unknown>;
+    const { code, message, errors, paymentId, requestId } = body as Record<string, unknown>;
     return {
       ...(typeof code === "string" ? { code } : {}),
       ...(typeof message === "string" ? { reason: message } : {}),
       ...(errors === undefined ? {} : { details: errors }),
+      ...(typeof paymentId === "string" ? { paymentId } : {}),
+      ...(typeof requestId === "string" && requestId ? { requestId } : {}),
     };
   } catch {
     return {};
   }
+};
+
+/** The server's own request id, when it sends one; it is the one in its logs. */
+const answeredRequestId = (response: Response): { requestId?: string } => {
+  const requestId = response.headers.get("x-request-id");
+  return requestId ? { requestId } : {};
 };
 
 export const resolveUrl = (endpoint: string, path: string): URL => {
@@ -68,22 +75,22 @@ export const resolveUrl = (endpoint: string, path: string): URL => {
   }
 };
 
-/** One logical call, already serialized by the GraphQL or the REST executor. */
+/** One logical call, already serialized. */
 export interface HttpCall {
   method: string;
   url: string;
   body?: string;
-  /** What logs and errors call it: an operation name, or `GET /v2/orders/{id}`. */
-  name: string | undefined;
+  /** What logs and errors call it, e.g. `GET /v2/orders/{id}`. */
+  name: string;
   /** Logged on failure only when `logVariables` is on. */
   variables?: unknown;
   /** Used when the caller did not say whether repeating the call is safe. */
   idempotentByDefault: boolean;
 }
 
-/** A successful response, with what the caller needs to report a bad body. */
+/** A successful, fully received body, with what the caller needs to report a bad one. */
 export interface HttpReply {
-  response: Response;
+  text: string;
   context: { requestId: string; operationName: string | undefined; attempts: number };
   /** Logs the error the way every other failure is logged, then throws it. */
   fail(error: PaycadooError): never;
@@ -160,6 +167,7 @@ export const createSender = (options: PaycadooClientOptions): HttpSender => {
       if (callerSignal) signals.unshift(callerSignal);
 
       let response: Response;
+      let text: string | undefined;
       try {
         response = await doFetch(call.url, {
           method: call.method,
@@ -167,6 +175,14 @@ export const createSender = (options: PaycadooClientOptions): HttpSender => {
           ...(call.body === undefined ? {} : { body: call.body }),
           signal: AbortSignal.any(signals),
         });
+        // Read here, because the deadlines and the connection can still fail
+        // between the headers and the end of the body.
+        try {
+          text = await response.text();
+        } catch (cause) {
+          // The status of a refusal says more than the loss of its body.
+          if (response.ok || callerSignal?.aborted) throw cause;
+        }
       } catch (cause) {
         // The caller's own cancellation is theirs: pass it through untouched
         // and never retry it.
@@ -199,16 +215,23 @@ export const createSender = (options: PaycadooClientOptions): HttpSender => {
         continue;
       }
 
-      if (!response.ok) {
-        const text = await readBody(response);
+      if (!response.ok || text === undefined) {
         const error = new PaycadooHttpError(
           response.status,
           response.statusText,
           truncate(text),
-          { ...context, attempts: attempt, ...parseErrorBody(text) },
+          {
+            ...context,
+            ...answeredRequestId(response),
+            attempts: attempt,
+            ...parseErrorBody(text),
+          },
         );
 
-        if (attempt >= attempts || !isRetryableStatus(response.status)) {
+        // An error that names a payment is the outcome of that payment. Asking
+        // again would only trade the reason for `PAYMENT_IN_PROGRESS`.
+        const final = error.paymentId !== undefined || !isRetryableStatus(response.status);
+        if (attempt >= attempts || final) {
           fail(error, attempt);
         }
 
@@ -218,8 +241,12 @@ export const createSender = (options: PaycadooClientOptions): HttpSender => {
 
       const succeededAttempt = attempt;
       return {
-        response,
-        context: { ...context, attempts: succeededAttempt },
+        text,
+        context: {
+          ...context,
+          ...answeredRequestId(response),
+          attempts: succeededAttempt,
+        },
         fail: (error) => fail(error, succeededAttempt),
         succeed: () =>
           logger?.debug(

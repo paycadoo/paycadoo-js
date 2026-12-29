@@ -1,20 +1,3 @@
-import {
-  DeleteSubscriptionItemPauseDocument,
-  EditSubscriptionItemDocument,
-  GetSubscriptionItemDocument,
-  GetSubscriptionUrlDocument,
-  InsertSubscriptionItemPauseDocument,
-  ListSubscriptionItemPausesDocument,
-  ListSubscriptionsDocument,
-  UpdateSubscriptionItemPricesByProductDocument,
-  type GetSubscriptionItemQuery,
-  type ListSubscriptionItemPausesQueryVariables,
-  type ListSubscriptionsQueryVariables,
-  type SubscriptionFieldsFragment,
-  type SubscriptionItemPauseFieldsFragment,
-  type SubscriptionItemPauseInsertInput,
-  type UpdateSubscriptionItemSubscriptionitemsetinput,
-} from "../generated/graphql.js";
 import { PaycadooConfigError } from "../errors.js";
 import type {
   CalculateSubscriptionPriceInput,
@@ -25,21 +8,8 @@ import type {
   SubscriptionPrice,
 } from "../restTypes.js";
 import { nullIfMissing, type RestExecutor } from "../transport/rest.js";
-import type { GraphqlExecutor, RequestOptions } from "../types.js";
-import {
-  NEVER_RETRY,
-  SAFE_TO_RETRY,
-  withRetryStance,
-  type ListOptions,
-} from "./shared.js";
-
-export type SubscriptionItemDetail = NonNullable<
-  GetSubscriptionItemQuery["subscriptionItemByPk"]
->;
-export interface ListSubscriptionsOptions extends ListOptions {
-  where?: ListSubscriptionsQueryVariables["where"];
-  orderBy?: ListSubscriptionsQueryVariables["orderBy"];
-}
+import type { RequestOptions } from "../types.js";
+import { NEVER_RETRY, SAFE_TO_RETRY, withRetryStance } from "./shared.js";
 
 /** Named filters over subscription items. Every one given must match. */
 export interface SubscriptionItemFilter {
@@ -75,52 +45,7 @@ export type EndSubscriptionItemsFilter = Omit<
     onlyWithoutEndDate?: boolean;
   };
 
-export interface ListPausesOptions extends ListOptions {
-  where?: ListSubscriptionItemPausesQueryVariables["where"];
-  orderBy?: ListSubscriptionItemPausesQueryVariables["orderBy"];
-}
-
-const createPausesResource = (execute: GraphqlExecutor) => ({
-  list: async (
-    options: ListPausesOptions = {},
-  ): Promise<SubscriptionItemPauseFieldsFragment[]> => {
-    const { where, orderBy, limit, offset, ...request } = options;
-    const { subscriptionItemPause } = await execute(
-      ListSubscriptionItemPausesDocument,
-      { where, orderBy, limit, offset },
-      request,
-    );
-    return subscriptionItemPause;
-  },
-
-  /** Never retried: a repeated insert is a second pause on the same window. */
-  insert: async (
-    object: SubscriptionItemPauseInsertInput,
-    options?: RequestOptions,
-  ): Promise<SubscriptionItemPauseFieldsFragment | null> => {
-    const { insertSubscriptionItemPauseOne } = await execute(
-      InsertSubscriptionItemPauseDocument,
-      { object },
-      withRetryStance(NEVER_RETRY, options),
-    );
-    return insertSubscriptionItemPauseOne ?? null;
-  },
-
-  /** Deleting an already deleted pause is a no-op, so this may be retried. */
-  delete: async (
-    id: string,
-    options?: RequestOptions,
-  ): Promise<SubscriptionItemPauseFieldsFragment | null> => {
-    const { deleteSubscriptionItemPauseByPk } = await execute(
-      DeleteSubscriptionItemPauseDocument,
-      { id },
-      withRetryStance(SAFE_TO_RETRY, options),
-    );
-    return deleteSubscriptionItemPauseByPk ?? null;
-  },
-});
-
-const createItemsResource = (execute: GraphqlExecutor, rest: RestExecutor) => {
+const createItemsResource = (rest: RestExecutor) => {
   const query = async (
     options: ListSubscriptionItemsOptions,
     state?: "active" | "scheduled",
@@ -153,18 +78,6 @@ const createItemsResource = (execute: GraphqlExecutor, rest: RestExecutor) => {
   };
 
   return {
-    get: async (
-      id: string,
-      options?: RequestOptions,
-    ): Promise<SubscriptionItemDetail | null> => {
-      const { subscriptionItemByPk } = await execute(
-        GetSubscriptionItemDocument,
-        { id },
-        options,
-      );
-      return subscriptionItemByPk ?? null;
-    },
-
     /**
      * Every matching item that has not ended. The list is complete: when there
      * are more than the server can return, it refuses with `RESULT_TOO_LARGE`.
@@ -212,10 +125,7 @@ const createItemsResource = (execute: GraphqlExecutor, rest: RestExecutor) => {
         withRetryStance(NEVER_RETRY, options),
       ),
 
-    /**
-     * Sets one item's end date. Writing the same value twice lands in the same
-     * state, so this may be retried.
-     */
+    /** Sets one item's end date. Never retried on its own. */
     setEndsAt: (
       id: string,
       endsAt: string,
@@ -229,14 +139,15 @@ const createItemsResource = (execute: GraphqlExecutor, rest: RestExecutor) => {
             params: { id },
             body: { endsAt },
           },
-          withRetryStance(SAFE_TO_RETRY, options),
+          withRetryStance(NEVER_RETRY, options),
         ),
       ),
 
     /**
      * Ends the matching items that have not ended yet, as of now unless a date
      * is given, and returns how many changed. Items that already ended keep
-     * their date. Retryable for the same reason as `setEndsAt`.
+     * their date. Never retried on its own: a late repeat could end an item
+     * added in the meantime.
      */
     end: async (
       filter: EndSubscriptionItemsFilter,
@@ -264,46 +175,14 @@ const createItemsResource = (execute: GraphqlExecutor, rest: RestExecutor) => {
           // Without `endsAt` the server's own "now" applies.
           body: { ...named, onlyWithoutEndDate, endsAt },
         },
-        withRetryStance(SAFE_TO_RETRY, options),
+        withRetryStance(NEVER_RETRY, options),
       );
       return ended;
     },
-
-    /** Never retried: it rewrites the item's price, and a partial repeat is worse than a failure. */
-    edit: async (
-      id: string,
-      input: UpdateSubscriptionItemSubscriptionitemsetinput,
-      options?: RequestOptions,
-    ): Promise<string | null> => {
-      const { editSubscriptionItem } = await execute(
-        EditSubscriptionItemDocument,
-        { id, input },
-        withRetryStance(NEVER_RETRY, options),
-      );
-      return editSubscriptionItem?.id ?? null;
-    },
-
-    /** Repricing every item of one product from a date. Never retried. */
-    updatePricesByProduct: async (
-      input: { productId: string; price: number; startsAt: string },
-      options?: RequestOptions,
-    ): Promise<string[]> => {
-      const { updateSubscriptionItemPricesByProductId } = await execute(
-        UpdateSubscriptionItemPricesByProductDocument,
-        input,
-        withRetryStance(NEVER_RETRY, options),
-      );
-      return updateSubscriptionItemPricesByProductId.ids;
-    },
-
-    pauses: createPausesResource(execute),
   };
 };
 
-export const createSubscriptionsResource = (
-  execute: GraphqlExecutor,
-  rest: RestExecutor,
-) => ({
+export const createSubscriptionsResource = (rest: RestExecutor) => ({
   get: (id: string, options?: RequestOptions): Promise<Subscription | null> =>
     nullIfMissing(
       rest<Subscription>(
@@ -311,18 +190,6 @@ export const createSubscriptionsResource = (
         options,
       ),
     ),
-
-  list: async (
-    options: ListSubscriptionsOptions = {},
-  ): Promise<SubscriptionFieldsFragment[]> => {
-    const { where, orderBy, limit, offset, ...request } = options;
-    const { Subscription } = await execute(
-      ListSubscriptionsDocument,
-      { where, orderBy, limit, offset },
-      request,
-    );
-    return Subscription;
-  },
 
   /**
    * Creates a subscription without items; add them with `items.insert`.
@@ -336,20 +203,6 @@ export const createSubscriptionsResource = (
       { method: "POST", path: "/v2/subscriptions", body: input },
       withRetryStance(NEVER_RETRY, options),
     ),
-
-  /** Hosted page where the customer sets up the payment method. */
-  url: async (
-    subscriptionId: string,
-    returnUrl?: string,
-    options?: RequestOptions,
-  ): Promise<string> => {
-    const result = await execute(
-      GetSubscriptionUrlDocument,
-      { subscriptionId, returnUrl },
-      options,
-    );
-    return result.generateSubscriptionUrl.url;
-  },
 
   /**
    * What the next billing would cost. Returns the per-item breakdown alongside
@@ -365,7 +218,7 @@ export const createSubscriptionsResource = (
       withRetryStance(SAFE_TO_RETRY, options),
     ),
 
-  items: createItemsResource(execute, rest),
+  items: createItemsResource(rest),
 });
 
 export type SubscriptionsResource = ReturnType<typeof createSubscriptionsResource>;

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { PaycadooConfigError, PaycadooHttpError } from "../errors.js";
-import { createExecutorSpy } from "../testing/executorSpy.js";
 import { createRestSpy, type RestCall } from "../testing/restSpy.js";
 import { createSubscriptionsResource } from "./subscriptions.js";
 
@@ -18,8 +17,7 @@ const anItem = (overrides: Record<string, unknown> = {}) => ({
 
 const overRest = (handler?: (call: RestCall) => unknown) => {
   const spy = createRestSpy(handler);
-  const graphql = createExecutorSpy(() => new Error("GraphQL was not expected"));
-  return { spy, subscriptions: createSubscriptionsResource(graphql.execute, spy.rest) };
+  return { spy, subscriptions: createSubscriptionsResource(spy.rest) };
 };
 
 const missing = (code: string) => () =>
@@ -141,7 +139,7 @@ describe("subscriptions", () => {
   });
 
   describe("items.setEndsAt", () => {
-    it("should send the date, and may be retried", async () => {
+    it("should send the date, never retried", async () => {
       const { spy, subscriptions } = overRest(() => anItem());
 
       await subscriptions.items.setEndsAt(ITEM_ID, DATE);
@@ -151,7 +149,7 @@ describe("subscriptions", () => {
         path: "/v2/subscription-items/{id}",
         params: { id: ITEM_ID },
         body: { endsAt: DATE },
-        options: { idempotent: true },
+        options: { idempotent: false },
       });
     });
 
@@ -172,7 +170,7 @@ describe("subscriptions", () => {
       expect(spy.calls[0]).toMatchObject({
         method: "POST",
         path: "/v2/subscription-items/end",
-        options: { idempotent: true },
+        options: { idempotent: false },
       });
       expect(JSON.parse(JSON.stringify(spy.calls[0]?.body))).toEqual({
         externalId: "device-1",

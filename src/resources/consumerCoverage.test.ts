@@ -4,6 +4,7 @@ import formats from "ajv-formats";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { createPaycadooClient, type PaycadooClient } from "../client.js";
+import { PAYCADOO_ERROR_CODES } from "../errorCodes.js";
 import { createFetchStub, jsonResponse } from "../testing/fetchStub.js";
 
 type Json = Record<string, any>;
@@ -21,7 +22,8 @@ const errorsOf = (schema: unknown, value: unknown) => {
 };
 
 /** The documented operation behind a request; exact paths win over `{id}`. */
-const operationFor = (method: string, path: string): Json => {
+const operationFor = (method: string, url: string): Json => {
+  const path = url.split("?")[0]!;
   const matches = Object.keys(document.paths).filter((template) =>
     new RegExp(`^${template.replace(/\{\w+\}/g, "[^/]+")}$`).test(path),
   );
@@ -36,7 +38,7 @@ const DATE = "2027-01-01T00:00:00Z";
 
 /**
  * Every call a full merchant portal makes to Paycadoo, and the REST request it
- * turns into. None may fall back to GraphQL, which is going away.
+ * turns into. Together they cover every operation of the API.
  */
 const calls: Array<[string, string, (client: PaycadooClient) => Promise<unknown>]> = [
   ["listSubscriptionProducts", "GET /v2/products?excludeExternalId=gsm&sortBy=name", (c) =>
@@ -129,9 +131,64 @@ const calls: Array<[string, string, (client: PaycadooClient) => Promise<unknown>
   ["getPaymentRefundState", `GET /v2/payments/${ID}`, (c) => c.payments.get(ID)],
   ["createManualPayment", `POST /v2/orders/${ID}/manual-payments`, (c) =>
     c.payments.createManual({ orderId: ID, paymentMethodId: "bank_transfer", ip: "0.0.0.0" })],
+  ["startPayment", `POST /v2/orders/${ID}/payments`, (c) =>
+    c.payments.create(
+      {
+        orderId: ID,
+        paymentMethodId: "blik",
+        ip: "203.0.113.7",
+        userAgentHeader: "Mozilla/5.0",
+        acceptHeader: "text/html",
+        amount: 100,
+        currency: "PLN",
+        fingerprint: "device-1",
+        referrer: "https://shop.example.com/checkout",
+        paymentMethodData: {
+          blikCode: "123456",
+          blikSave: true,
+          googlePayToken: "token",
+          applePayToken: "token",
+          cardOneTimeToken: "token",
+          cardSaveName: "My card",
+          paymentTokenId: ID,
+          voucherCode: "ABC",
+          dcbPhoneNumber: "+48500000000",
+          mbwayPhoneNumber: "+351900000000",
+        },
+      },
+      { idempotencyKey: "attempt-1" },
+    )],
+  ["generateVoucher", "POST /v2/vouchers", (c) =>
+    c.vouchers.generateOne({ groupId: ID, startBalance: 100 })],
 ];
 
+/** Headers the client adds to every request; the rest belong to one operation. */
+const COMMON_HEADERS = ["accept", "content-type", "x-api-key", "x-request-id"];
+
 describe("consumer coverage", () => {
+  it("should have a call for every documented operation", () => {
+    const documented = Object.values(document.paths as Json)
+      .flatMap((operations) => Object.values(operations as Json))
+      .map(({ operationId }) => operationId);
+    const covered = calls.map(([, request]) => {
+      const [method, url] = request.split(" ") as [string, string];
+      return operationFor(method, url).operationId;
+    });
+
+    expect([...new Set(covered)].sort()).toEqual(documented.sort());
+  });
+
+  it("should know every error code the document names", () => {
+    const text = JSON.stringify(document);
+    const named = [...text.matchAll(/`(?:\d{3} )?([A-Z][A-Z_]+)`/g)].map(([, name]) => name!);
+    // Statuses and an interval, quoted in the same way.
+    const notCodes = new Set(["PAID", "PENDING", "CUSTOM"]);
+    const codes = [...new Set(named)].filter((name) => !notCodes.has(name));
+
+    expect(codes).toContain("PAYMENT_IN_PROGRESS");
+    expect(PAYCADOO_ERROR_CODES).toEqual(expect.arrayContaining(codes));
+  });
+
   it.each(calls)("should send %s as %s", async (_name, expected, call) => {
     const { fetch, calls: sent } = createFetchStub([jsonResponse({ data: [] })]);
     const client = createPaycadooClient({
@@ -147,11 +204,14 @@ describe("consumer coverage", () => {
     ]);
 
     // The API refuses unknown parameters and fields, so both must be documented.
-    const { url, init, body } = sent[0]!;
+    const { url, init, body, headers } = sent[0]!;
     const { pathname, searchParams } = new URL(url);
     const operation = operationFor(String(init.method), pathname);
     const documented = (operation.parameters ?? []).map((parameter: Json) => parameter.name);
     expect(documented).toEqual(expect.arrayContaining([...searchParams.keys()]));
+    expect(documented).toEqual(
+      expect.arrayContaining(Object.keys(headers).filter((name) => !COMMON_HEADERS.includes(name))),
+    );
     if (init.body !== undefined) {
       const schema = operation.requestBody.content["application/json"].schema;
       expect(errorsOf(schema, body)).toEqual([]);

@@ -1,15 +1,69 @@
-import type { WebhookOrderFragment } from "../generated/graphql.js";
+import type {
+  CurrencyEnum,
+  OrderStatusEnum,
+  PaymentStatusEnum,
+  RefundStatusEnum,
+} from "../enums.js";
+
+export type WebhookCustomer = {
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+};
+
+export type WebhookRefund = {
+  id: string;
+  status: RefundStatusEnum;
+  merchantId?: string | null;
+  externalId?: string | null;
+  amount: number;
+  createdAt: string;
+  reason?: string | null;
+};
+
+export type WebhookPayment = {
+  id: string;
+  status: PaymentStatusEnum;
+  createdAt: string;
+  amount: number;
+  currency: string;
+  rejectReason?: string | null;
+  externalId?: string | null;
+  paymentMethodId: string;
+  redirectUrl?: string | null;
+  error?: string | null;
+  errorMessage?: string | null;
+  ip?: string | null;
+  userAgentHeader?: string | null;
+  acceptHeader?: string | null;
+  refunds: WebhookRefund[];
+};
 
 /**
- * The order as the producer sends it — derived from a fragment that mirrors the
- * producer's own, not written by hand. The type this replaces in `novipay/core`
- * declared four fields the producer never sends and omitted the ones it does.
+ * The order as Paycadoo sends it. This is not the `Order` that `orders.get`
+ * returns: the fields differ. `types.test.ts` pins the list of them.
  */
-export type WebhookOrder = WebhookOrderFragment;
-
-export type WebhookPayment = WebhookOrder["payments"][number];
-export type WebhookRefund = WebhookPayment["refunds"][number];
-export type WebhookCustomer = NonNullable<WebhookOrder["customer"]>;
+export type WebhookOrder = {
+  id: string;
+  status: OrderStatusEnum;
+  projectId: string;
+  createdAt: string;
+  customerId: string;
+  currentPrice?: number | null;
+  paidAmount?: number | null;
+  remainingAmount?: number | null;
+  refundedAmount?: number | null;
+  currency: CurrencyEnum;
+  title?: string | null;
+  webhookUrl: string;
+  price: number;
+  merchantId?: string | null;
+  metadata: unknown;
+  returnUrl?: string | null;
+  customer?: WebhookCustomer | null;
+  payments: WebhookPayment[];
+};
 
 /** The whole body Paycadoo POSTs to your webhook URL. */
 export interface WebhookEvent {
@@ -32,7 +86,7 @@ export type WebhookParseResult =
   | { ok: false; reason: WebhookParseFailureReason; message: string };
 
 /**
- * What hookticon POSTs to `${webhookUrl}/fail` once it has given up delivering.
+ * What Paycadoo POSTs to `${webhookUrl}/fail` once it has given up delivering.
  *
  * **Unsigned.** Never act on it — observe it. For projects on the `NO_TIMEOUT`
  * strategy there is exactly one delivery attempt, which makes this the only

@@ -1,7 +1,7 @@
 import { DEFAULT_ENDPOINT } from "../constants.js";
 import { PaycadooConfigError, PaycadooError, PaycadooHttpError } from "../errors.js";
 import type { PaycadooClientOptions, RequestOptions } from "../types.js";
-import { createSender, resolveUrl, type HttpSender } from "./http.js";
+import { createSender, resolveUrl } from "./http.js";
 
 type QueryValue = string | number | boolean | null | undefined;
 
@@ -16,7 +16,7 @@ export interface RestRequest {
   body?: unknown;
 }
 
-/** The REST counterpart of `GraphqlExecutor`: resources depend on this alone. */
+/** The one seam every resource is built on, so their tests never touch `fetch`. */
 export type RestExecutor = <TResult>(
   request: RestRequest,
   options?: RequestOptions,
@@ -33,10 +33,8 @@ const fillPath = (path: string, params: Record<string, string>): string =>
     return encodeURIComponent(value);
   });
 
-export const createRestExecutor = (
-  options: PaycadooClientOptions,
-  send: HttpSender = createSender(options),
-): RestExecutor => {
+export const createRestExecutor = (options: PaycadooClientOptions): RestExecutor => {
+  const send = createSender(options);
   const endpoint = options.endpoint ?? DEFAULT_ENDPOINT;
 
   return async <TResult>(
@@ -52,7 +50,7 @@ export const createRestExecutor = (
       }
     }
 
-    const { response, context, fail, succeed } = await send(
+    const { text, context, fail, succeed } = await send(
       {
         method,
         url: url.toString(),
@@ -65,7 +63,7 @@ export const createRestExecutor = (
     );
 
     try {
-      const payload = (await response.json()) as TResult;
+      const payload = JSON.parse(text) as TResult;
       succeed();
       return payload;
     } catch (cause) {

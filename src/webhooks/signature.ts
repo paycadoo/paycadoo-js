@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { PaycadooConfigError } from "../errors.js";
 
 /**
  * The part of an order the signature covers. Deliberately wider than
@@ -17,12 +18,24 @@ export interface SignableOrder {
 export const signedFields = (type: string, order: SignableOrder): string =>
   [type, order.id, order.status, order.price, order.currency].join("|");
 
+/**
+ * An empty secret still makes a valid HMAC key, and one that anybody can use: with
+ * a missing environment variable forged deliveries would pass and real ones fail.
+ */
+export const assertWebhookSecret = (secret: unknown): void => {
+  if (typeof secret !== "string" || secret.trim() === "") {
+    throw new PaycadooConfigError("A webhook secret is required and cannot be empty");
+  }
+};
+
 export const computeWebhookSignature = (
   secret: string,
   type: string,
   order: SignableOrder,
-): string =>
-  createHmac("sha256", secret).update(signedFields(type, order)).digest("hex");
+): string => {
+  assertWebhookSecret(secret);
+  return createHmac("sha256", secret).update(signedFields(type, order)).digest("hex");
+};
 
 /**
  * Constant-time comparison. A `===` here leaks, through timing, how many

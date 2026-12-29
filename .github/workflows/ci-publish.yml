@@ -8,10 +8,13 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+# Pull requests can come from anyone, so jobs run only on GitHub-hosted runners.
+permissions:
+  contents: read
+
 jobs:
   build_and_test:
-    # Zmienna repozytorium wskazuje własny runner; bez niej testy idą na runnerze GitHuba.
-    runs-on: ${{ github.actor != 'dependabot[bot]' && vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -49,7 +52,7 @@ jobs:
   github_release:
     needs: build_and_test
     if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ${{ github.actor != 'dependabot[bot]' && vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:

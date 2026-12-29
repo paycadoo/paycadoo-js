@@ -4,13 +4,13 @@
   "description": "Official Node.js client for the Paycadoo API",
   "license": "MIT",
   "author": "Payticon",
-  "homepage": "https://github.com/paycadoo/client-js#readme",
+  "homepage": "https://github.com/paycadoo/paycadoo-js#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/paycadoo/client-js.git"
+    "url": "git+https://github.com/paycadoo/paycadoo-js.git"
   },
   "bugs": {
-    "url": "https://github.com/paycadoo/client-js/issues"
+    "url": "https://github.com/paycadoo/paycadoo-js/issues"
   },
   "keywords": [
     "paycadoo",

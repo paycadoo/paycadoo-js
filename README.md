@@ -379,9 +379,11 @@ app.post("/webhooks/pay", async (req, res) => {
   if (!order) throw new Error(`Order ${result.event.order.id} not found`);
 
   await db.transaction(async (tx) => {
-    const claimed = await claimOnce(tx, eventKey(result.event)); // insert on a unique key
-    if (!claimed) return; // a repeat of a delivery that was fully handled
-    await applyOrderChange(tx, order); // your own rows, in the same transaction
+    await saveOrderState(tx, order); // copy the status and the amounts; safe to repeat
+    // The key comes from the order just read, not from the event: a late delivery of
+    // an earlier status may already read a paid order.
+    const first = await claimOnce(tx, eventKey({ order })); // insert on a unique key
+    if (first) await onStatusReached(tx, order); // once per status: release the goods, …
   });
 
   res.status(200).end();
@@ -409,9 +411,18 @@ This package therefore does not deduplicate. It gives you the key, and the gate 
 
 1. verify the signature,
 2. re-read the order with `orders.get()`,
-3. in **one transaction**, store `eventKey(event)` under a unique index and make your own changes; when
-   the key is already there, change nothing,
+3. in **one transaction**, copy the status and the amounts of the order you read, store
+   `eventKey({ order })` of that same order under a unique index, and do what must happen once per
+   status only when the key was new,
 4. answer 200 only after the transaction has committed.
+
+Take the key from the order you read, not from the event. A delivery of an earlier status can arrive
+after the payment; its event key differs from the one of the paid event, so the same payment would be
+handled twice.
+
+A key that is already there does not always mean a repeat: a partial refund leaves the order `PAID` and
+is delivered under the same key. That is why the amounts are copied every time. Two deliveries can also
+overlap, so do not let an older read move your order back to an earlier status.
 
 Do not store the key in a step of its own before the work. If the work then fails, the next delivery
 finds the key, is skipped as a repeat, and a paid order is lost. Work that cannot join the transaction,
@@ -426,7 +437,7 @@ A `SELECT` followed by an `INSERT` is not a gate; two concurrent deliveries both
 
 The signature covers exactly five fields — `type`, `order.id`, `order.status`, `order.price` and
 `order.currency`. Everything else in the body, `paidAmount` and `payments[]` included, is unsigned.
-Take the id and the status from the event, then fetch the rest with `orders.get()`.
+Take only the id from the event, then read everything else, the status included, with `orders.get()`.
 
 ### Failure notifications
 

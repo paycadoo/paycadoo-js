@@ -95,6 +95,9 @@ export type WebhookVerifier = ReturnType<typeof createWebhookVerifier>;
  * One state transition may be delivered **more than once**, and nothing in the
  * body tells a repeat apart: no nonce, no timestamp, no delivery id. So the SDK
  * cannot deduplicate for you; it can only hand you the key to deduplicate on.
+ * Compute it from the order you re-read, `eventKey({ order })`: a late delivery
+ * of an earlier status may already read a paid order. The same key also covers
+ * changes that keep the status, such as a partial refund.
  * Store it under a unique index in the same transaction as your own changes: a
  * key stored before work that then fails makes the next delivery look like a
  * repeat, and the order is lost.

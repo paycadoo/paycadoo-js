@@ -1,3 +1,11 @@
+/**
+ * Version of this package, sent in `User-Agent`. A constant, not a read of
+ * `package.json`, so that bundlers and Workers need no file; a test keeps the two equal.
+ */
+export const VERSION = "1.0.2";
+
+export const USER_AGENT = `paycadoo-js/${VERSION}`;
+
 /** Public API host. Override per environment through `endpoint`. */
 export const DEFAULT_ENDPOINT = "https://api.paycadoo.com";
 

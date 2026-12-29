@@ -4,6 +4,7 @@ import {
   DEFAULT_RETRY_MAX_DELAY_MS,
   DEFAULT_TIMEOUT_MS,
   DEFAULT_TOTAL_TIMEOUT_MS,
+  USER_AGENT,
 } from "../constants.js";
 import {
   PaycadooConfigError,
@@ -141,6 +142,10 @@ export const createSender = (options: PaycadooClientOptions): HttpSender => {
       ...requestOptions.headers,
       "x-request-id": requestId,
     };
+    // Only when the caller set none: `fetch` would join two spellings of one header.
+    if (!Object.keys(headers).some((name) => name.toLowerCase() === "user-agent")) {
+      headers["user-agent"] = USER_AGENT;
+    }
 
     // One budget for the whole call: retries and backoff spend from it too.
     const totalSignal = AbortSignal.timeout(totalTimeoutMs);

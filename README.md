@@ -62,6 +62,9 @@ interface PaycadooClientOptions {
 }
 ```
 
+Every request carries `User-Agent: paycadoo-js/<version>`. A `User-Agent` of your own in `headers`
+replaces it.
+
 ## Timeouts and retries
 
 Two deadlines, both enforced: `timeoutMs` bounds one HTTP attempt, `totalTimeoutMs` bounds the call

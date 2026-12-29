@@ -163,7 +163,7 @@ const calls: Array<[string, string, (client: PaycadooClient) => Promise<unknown>
 ];
 
 /** Headers the client adds to every request; the rest belong to one operation. */
-const COMMON_HEADERS = ["accept", "content-type", "x-api-key", "x-request-id"];
+const COMMON_HEADERS = ["accept", "content-type", "user-agent", "x-api-key", "x-request-id"];
 
 describe("consumer coverage", () => {
   it("should have a call for every documented operation", () => {

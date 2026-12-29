@@ -23,14 +23,6 @@ import {
 /** Response bodies are logged on failure, so they are capped rather than whole. */
 const MAX_LOGGED_BODY = 2_048;
 
-const readBody = async (response: Response): Promise<string | undefined> => {
-  try {
-    return await response.text();
-  } catch {
-    return undefined;
-  }
-};
-
 const truncate = (text: string | undefined): string | undefined =>
   text !== undefined && text.length > MAX_LOGGED_BODY
     ? `${text.slice(0, MAX_LOGGED_BODY)}…`
@@ -96,9 +88,9 @@ export interface HttpCall {
   idempotentByDefault: boolean;
 }
 
-/** A successful response, with what the caller needs to report a bad body. */
+/** A successful, fully received body, with what the caller needs to report a bad one. */
 export interface HttpReply {
-  response: Response;
+  text: string;
   context: { requestId: string; operationName: string | undefined; attempts: number };
   /** Logs the error the way every other failure is logged, then throws it. */
   fail(error: PaycadooError): never;
@@ -175,6 +167,7 @@ export const createSender = (options: PaycadooClientOptions): HttpSender => {
       if (callerSignal) signals.unshift(callerSignal);
 
       let response: Response;
+      let text: string | undefined;
       try {
         response = await doFetch(call.url, {
           method: call.method,
@@ -182,6 +175,14 @@ export const createSender = (options: PaycadooClientOptions): HttpSender => {
           ...(call.body === undefined ? {} : { body: call.body }),
           signal: AbortSignal.any(signals),
         });
+        // Read here, because the deadlines and the connection can still fail
+        // between the headers and the end of the body.
+        try {
+          text = await response.text();
+        } catch (cause) {
+          // The status of a refusal says more than the loss of its body.
+          if (response.ok || callerSignal?.aborted) throw cause;
+        }
       } catch (cause) {
         // The caller's own cancellation is theirs: pass it through untouched
         // and never retry it.
@@ -214,8 +215,7 @@ export const createSender = (options: PaycadooClientOptions): HttpSender => {
         continue;
       }
 
-      if (!response.ok) {
-        const text = await readBody(response);
+      if (!response.ok || text === undefined) {
         const error = new PaycadooHttpError(
           response.status,
           response.statusText,
@@ -241,7 +241,7 @@ export const createSender = (options: PaycadooClientOptions): HttpSender => {
 
       const succeededAttempt = attempt;
       return {
-        response,
+        text,
         context: {
           ...context,
           ...answeredRequestId(response),

@@ -50,7 +50,7 @@ export const createRestExecutor = (options: PaycadooClientOptions): RestExecutor
       }
     }
 
-    const { response, context, fail, succeed } = await send(
+    const { text, context, fail, succeed } = await send(
       {
         method,
         url: url.toString(),
@@ -63,7 +63,7 @@ export const createRestExecutor = (options: PaycadooClientOptions): RestExecutor
     );
 
     try {
-      const payload = (await response.json()) as TResult;
+      const payload = JSON.parse(text) as TResult;
       succeed();
       return payload;
     } catch (cause) {

@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   PaycadooConfigError,
-  PaycadooError,
   PaycadooHttpError,
   isPaycadooErrorCode,
 } from "../errors.js";
@@ -203,21 +202,24 @@ describe("createRestExecutor", () => {
       });
     });
 
-    it("should reject a success that is not JSON", async () => {
-      const { rest } = restWith([new Response("<html>")]);
+    it("should reject a success that is not JSON without asking again", async () => {
+      const { rest, stub } = restWith([new Response("<html>")]);
 
-      await expect(rest(GET_ORDER)).rejects.toThrow(PaycadooError);
+      await expect(rest(GET_ORDER)).rejects.toThrow(
+        "Paycadoo returned a body that is not JSON",
+      );
+      expect(stub.calls).toHaveLength(1);
     });
 
     it("should not log the payload unless asked to", async () => {
       const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), child: vi.fn() };
       const request = { method: "POST", path: "/v2/orders", body: { email: "a@b.test" } } as const;
 
-      const quiet = restWith([apiError(400, "BAD_USER_INPUT")], { logger });
+      const quiet = restWith([apiError(400, "VALIDATION_ERROR")], { logger });
       await quiet.rest(request).catch(() => undefined);
       expect(JSON.stringify(logger.error.mock.calls)).not.toContain("a@b.test");
 
-      const verbose = restWith([apiError(400, "BAD_USER_INPUT")], { logger, logVariables: true });
+      const verbose = restWith([apiError(400, "VALIDATION_ERROR")], { logger, logVariables: true });
       await verbose.rest(request).catch(() => undefined);
       expect(JSON.stringify(logger.error.mock.calls)).toContain("a@b.test");
     });

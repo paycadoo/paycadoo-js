@@ -84,7 +84,7 @@ export class PaycadooHttpError extends PaycadooError {
   }
 }
 
-/** `fetch` itself failed: DNS, TLS, connection reset. */
+/** No complete answer: DNS, TLS, or a connection lost before the end of the body. */
 export class PaycadooNetworkError extends PaycadooError {}
 
 /**

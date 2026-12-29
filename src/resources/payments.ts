@@ -25,7 +25,9 @@ export interface CreatePaymentResult {
 export interface CreatePaymentOptions extends RequestOptions {
   /**
    * Your name for this attempt to pay, 1 to 255 printable ASCII characters. A
-   * repeat under the same key returns the first payment instead of a second one.
+   * repeat under the same key returns the first payment instead of a second one,
+   * until the order is paid: then it fails with `ORDER_INVALID_STATUS`, and the
+   * order says what was paid.
    */
   idempotencyKey?: string;
 }
@@ -62,9 +64,11 @@ export const createPaymentsResource = (rest: RestExecutor) => ({
    * Starts a payment with the chosen method and says where to send the buyer.
    *
    * Repeated on its own only with an `idempotencyKey`, always under that same
-   * key. Without one it is sent once, whatever `idempotent` says: after a
-   * timeout the charge may still go through, so look at the order's `payments`
-   * before you try again.
+   * key. Without one it is sent once, whatever `idempotent` says.
+   *
+   * After any error without a `paymentId` that is not a 4xx refusal, and after a
+   * 409, the charge may still go through or already have: look at the order and
+   * its `payments` before you try again.
    *
    * A payment the provider rejected at once is a result, not an error: its
    * `payment.status` is `REJECTED` and `rejectReason` says why.

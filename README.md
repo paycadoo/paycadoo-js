@@ -74,8 +74,9 @@ What gets retried, for a call that may be repeated at all:
 | Outcome | Retried |
 |---|---|
 | `408`, `425`, `429`, `500`, `502`, `503`, `504` | yes |
-| network failure (DNS, TLS, reset) | yes |
-| our own attempt timeout | yes |
+| network failure (DNS, TLS, reset), also in the middle of the answer | yes |
+| our own attempt timeout, also in the middle of the answer | yes |
+| a complete `2xx` answer that is not JSON | no |
 | any other status | no |
 | an error that names a payment (`paymentId`) | no, it is the outcome of that payment |
 | an `AbortSignal` you supplied | never — your abort reason is rethrown untouched |
@@ -197,7 +198,9 @@ from the card iframe or a saved `paymentTokenId`.
 
 **The idempotency key.** Choose one per attempt to pay and store it before the call. A repeat under the
 same key returns the first payment, also when it was rejected, so a new attempt by the buyer needs a new
-key. With a key the client repeats the call itself after a network failure, a timed-out attempt or a
+key. The exception is an order that has been paid in the meantime: the repeat then fails with
+`409 ORDER_INVALID_STATUS`, also when it was the client that repeated the call. Read the order instead.
+With a key the client repeats the call itself after a network failure, a timed-out attempt or a
 retryable status. Without one it sends the request exactly once, even with `idempotent: true`. The key
 is 1 to 255 printable ASCII characters with no space at either end; any other is refused with a
 `PaycadooConfigError` before anything is sent.
@@ -216,18 +219,30 @@ try {
   if (isPaycadooErrorCode(error, "PAYMENT_IN_PROGRESS")) {
     // 409: another attempt on this order still waits for the provider. Wait, do not start a new one.
   }
-  if (isPaycadooHttpError(error) && error.paymentId) {
-    // The payment this is about. Its state: paycadoo.payments.get(error.paymentId)
-  } else if (isPaycadooTimeoutError(error) || isPaycadooNetworkError(error)) {
+  const http = isPaycadooHttpError(error) ? error : undefined;
+  const refused = http && http.status >= 400 && http.status < 500 && http.status !== 409;
+  if (http?.paymentId) {
+    // The payment this is about. Its state: paycadoo.payments.get(http.paymentId)
+  } else if (refused && http.attempts === 1) {
+    // Refused, no payment was started. http.code says why.
+  } else {
+    // A payment may exist. 409 ORDER_INVALID_STATUS lands here too: the order may be paid already.
     const order = await paycadoo.orders.get(input.orderId);
+    if (order?.status === "PAID") return showPaid(order);
     // Decide from order.payments what actually happened, or repeat under the same key.
   }
   throw error;
 }
 ```
 
+Check the order after **every** error without a `paymentId` that is not a `4xx` refusal: a timeout, a
+lost connection, a `5xx`, your own abort, and a `2xx` answer that is not JSON, which is a plain
+`PaycadooError`. Check it after a `409` as well, and after any refusal of a repeated call (`attempts` above
+1), because an earlier attempt may have started the payment. Starting another payment without that check can charge
+the buyer twice.
+
 After `502 PAYMENT_PROVIDER_ERROR` the payment stays `PENDING` and may still be paid. An error with a
-`paymentId` is final and is not retried. After a `500` without one, check `orders.get(orderId)` too.
+`paymentId` is final and is not retried.
 
 ## Amounts
 
@@ -443,7 +458,7 @@ Only a `GET` is repeated on its own. The OpenAPI document of `/v2` ships with th
 ```ts
 import {
   isPaycadooErrorCode,
-  PaycadooTimeoutError,
+  isPaycadooHttpError,
 } from "@paycadoo/client";
 
 try {
@@ -453,7 +468,7 @@ try {
     // `error.code` is narrowed to "ORDER_ALREADY_EXISTS"
     return recoverExistingOrder(input.merchantId);
   }
-  if (error instanceof PaycadooTimeoutError) {
+  if (!isPaycadooHttpError(error) || error.status >= 500) {
     // the write may or may not have landed — reconcile, do not blindly repeat
   }
   throw error;
@@ -462,10 +477,10 @@ try {
 
 | Class | Raised when |
 |---|---|
-| `PaycadooError` | base class for everything below |
+| `PaycadooError` | base class for everything below; raised itself when a complete `2xx` answer is not JSON |
 | `PaycadooHttpError` | non-2xx; carries `.status`, `.code`, `.details`, `.paymentId` when the error is about a payment, and a truncated `.body` |
-| `PaycadooNetworkError` | `fetch` itself failed |
-| `PaycadooTimeoutError` | one of our deadlines fired; `.scope` is `"attempt"` or `"total"` |
+| `PaycadooNetworkError` | no complete answer: `fetch` failed, or the connection was lost before the end of the body |
+| `PaycadooTimeoutError` | one of our deadlines fired, before or during the answer; `.scope` is `"attempt"` or `"total"` |
 | `PaycadooConfigError` | the client or a call was given something unusable; nothing was sent |
 
 | Guard | Narrows to |
@@ -592,11 +607,18 @@ repeated after a failure and no longer are. Pass `{ idempotent: true }` to get t
 
 A response that names a payment (`paymentId`) is not repeated, whatever its status.
 
+A `2xx` answer that breaks off or runs out of time in the middle is now repeated like any other network
+failure or timeout, when the call may be repeated at all.
+
 ### Errors
 
 - `PaycadooGraphQLError`, `isPaycadooGraphQLError` and the type `PaycadooGraphQLErrorEntry` are gone.
   Every refusal of the API is a `PaycadooHttpError`, and `isPaycadooErrorCode` narrows to it.
 - `PaycadooHttpError` has a new `paymentId`, also in `toJSON()`.
+- A `2xx` answer that breaks off in the middle is a `PaycadooNetworkError`, and one that runs out of time
+  a `PaycadooTimeoutError`. In 0.4.0 both were a plain `PaycadooError` saying that the body is not JSON.
+  That error is now raised only for a complete answer.
+- Your own abort while an answer is being read, also an error answer, rethrows your abort reason.
 - `requestId` is the server's own when it answers with one. In 0.4.0 it was always the one sent.
 - `PAYCADOO_ERROR_CODES` and `KnownPaycadooErrorCode` gained the codes of `payments.create` and no longer
   have the ones only GraphQL sent: `BAD_USER_INPUT`, `FORBIDDEN`, `INVALID_PAYMENT_TOKEN`,

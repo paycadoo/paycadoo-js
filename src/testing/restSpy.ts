@@ -5,7 +5,10 @@ export interface RestCall extends RestRequest {
   options: RequestOptions | undefined;
 }
 
-/** The REST double of `createExecutorSpy`: records requests, answers from `handler`. */
+/**
+ * Resources take exactly one dependency, the executor, so this is their whole
+ * double: it records requests and answers from `handler`.
+ */
 export const createRestSpy = (
   handler: (call: RestCall) => unknown = () => ({ data: [] }),
 ) => {

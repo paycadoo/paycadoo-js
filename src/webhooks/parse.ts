@@ -1,4 +1,4 @@
-import { verifyWebhookSignature } from "./signature.js";
+import { assertWebhookSecret, verifyWebhookSignature } from "./signature.js";
 import type {
   FailNotificationParseResult,
   WebhookEvent,
@@ -39,8 +39,9 @@ const toJson = (
  *
  * Returns a result rather than throwing, unlike the rest of this package: a
  * broken webhook is an expected outcome, and the receiver has to answer `200`
- * either way. A `5xx` makes hookticon redeliver a permanently broken payload
- * for days.
+ * either way. A `5xx` makes Paycadoo redeliver a permanently broken payload
+ * for days. The one exception is an empty or missing `secret`: that is a broken
+ * configuration, not a broken delivery, and throws `PaycadooConfigError`.
  *
  * The signature covers **field values**, not the raw bytes, so an already-parsed
  * body is just as valid as the raw string — you do not need raw-body plumbing in
@@ -50,6 +51,8 @@ export const parseWebhookEvent = (
   body: WebhookBody,
   { secret }: WebhookVerifierOptions,
 ): WebhookParseResult => {
+  assertWebhookSecret(secret);
+
   const parsed = toJson(body);
   if (!parsed.ok) return { ok: false, reason: "invalid_json", message: parsed.message };
 
@@ -82,23 +85,31 @@ export const parseWebhookEvent = (
   };
 };
 
-/** Closes over the secret so a route handler carries it once. */
-export const createWebhookVerifier = (options: WebhookVerifierOptions) => ({
-  parse: (body: WebhookBody): WebhookParseResult => parseWebhookEvent(body, options),
-});
+/**
+ * Closes over the secret so a route handler carries it once. Throws
+ * `PaycadooConfigError` at once when the secret is empty or missing.
+ */
+export const createWebhookVerifier = (options: WebhookVerifierOptions) => {
+  assertWebhookSecret(options.secret);
+  return {
+    parse: (body: WebhookBody): WebhookParseResult => parseWebhookEvent(body, options),
+  };
+};
 
 export type WebhookVerifier = ReturnType<typeof createWebhookVerifier>;
 
 /**
- * The only stable identity a delivery has.
+ * The key for work done once per order status.
  *
- * One state transition is delivered **at least twice** — three Hasura triggers
- * (`payment`, `order`, `refund`) all call the same `sendOrderWebhook(orderId)`,
- * which re-reads the order and signs the same five fields. The two deliveries
- * are byte-for-byte identical: no nonce, no timestamp, no delivery id. So the
- * SDK cannot deduplicate for you; it can only hand you the key to deduplicate
- * on. Claim it with one atomic write of your own before doing anything with
- * side effects.
+ * One state transition may be delivered **more than once**, and nothing in the
+ * body tells a repeat apart: no nonce, no timestamp, no delivery id. So the SDK
+ * cannot deduplicate for you; it can only hand you the key to deduplicate on.
+ * Compute it from the order you re-read, `eventKey({ order })`: a late delivery
+ * of an earlier status may already read a paid order. The same key also covers
+ * changes that keep the status, such as a partial refund.
+ * Store it under a unique index in the same transaction as your own changes: a
+ * key stored before work that then fails makes the next delivery look like a
+ * repeat, and the order is lost.
  */
 export const eventKey = (event: {
   order: { id: string; status: string };
@@ -120,7 +131,7 @@ const asString = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
 
 /**
- * Parses hookticon's give-up notification, POSTed to `${webhookUrl}/fail`.
+ * Parses Paycadoo's give-up notification, POSTed to `${webhookUrl}/fail`.
  *
  * **It is not signed** — treat it as an observation, never as an instruction.
  * `webhook.body` is the hex of the original delivery, so the order it referred

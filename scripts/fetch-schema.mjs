@@ -1,45 +1,43 @@
 #!/usr/bin/env node
 /**
- * Refreshes `schema/paycadoo.graphql` by introspecting a live endpoint.
+ * Refreshes `schema/paycadoo-v2.yaml` from a live endpoint. The document is
+ * public, so no API key is needed.
  *
- * The schema is committed, so this is run deliberately and its diff reviewed —
- * regenerating from whatever a cluster happens to serve, unattended, is how a
- * client silently starts describing an API nobody shipped.
+ * The schema is committed, so this is run deliberately and its diff reviewed:
+ * the tests then say which operations and error codes the client is missing.
  *
- *   PAYCADOO_ENDPOINT=https://api.paycadoo.com PAYCADOO_API_KEY=… node scripts/fetch-schema.mjs
+ *   PAYCADOO_ENDPOINT=https://api.paycadoo.com node scripts/fetch-schema.mjs
  */
 import { writeFileSync } from "node:fs";
-import { buildClientSchema, getIntrospectionQuery, lexicographicSortSchema, printSchema } from "graphql";
+import { parse } from "yaml";
 
-const endpoint = process.env.PAYCADOO_ENDPOINT ?? "https://api.paycadoo.com";
-const path = process.env.PAYCADOO_GRAPHQL_PATH ?? "/v1/graphql";
-const apiKey = process.env.PAYCADOO_API_KEY;
-const output = process.argv[2] ?? "schema/paycadoo.graphql";
+const endpoint = process.env.PAYCADOO_ENDPOINT || "https://api.paycadoo.com";
+const output = process.argv[2] ?? "schema/paycadoo-v2.yaml";
+const url = new URL("/v2/openapi", endpoint).toString();
 
-if (!apiKey) {
-  console.error("PAYCADOO_API_KEY is required");
+const fail = (reason) => {
+  console.error(`${url}: ${reason}; ${output} left as it was`);
   process.exit(1);
-}
+};
 
-const url = new URL(path, endpoint).toString();
-const response = await fetch(url, {
-  method: "POST",
-  headers: { "content-type": "application/json", "x-api-key": apiKey },
-  body: JSON.stringify({ query: getIntrospectionQuery({ descriptions: true }) }),
-});
+/** A proxy's page may come with a `200` too, so the content decides. */
+const isApiDocument = (text) => {
+  try {
+    const document = parse(text);
+    return (
+      String(document?.openapi).startsWith("3.") &&
+      Object.keys(document.paths ?? {}).some((path) => path.startsWith("/v2/"))
+    );
+  } catch {
+    return false;
+  }
+};
 
-if (!response.ok) {
-  console.error(`Introspection failed: HTTP ${response.status} ${response.statusText}`);
-  process.exit(1);
-}
+const response = await fetch(url);
+if (!response.ok) fail(`HTTP ${response.status} ${response.statusText}`);
 
-const body = await response.json();
-if (body.errors?.length) {
-  console.error(`Introspection failed: ${body.errors.map((e) => e.message).join("; ")}`);
-  process.exit(1);
-}
+const text = await response.text();
+if (!isApiDocument(text)) fail("not an OpenAPI document of /v2");
 
-// Sorted, so an unrelated server-side reordering never shows up as a diff.
-const sdl = printSchema(lexicographicSortSchema(buildClientSchema(body.data)));
-writeFileSync(output, `${sdl.trimEnd()}\n`);
+writeFileSync(output, text);
 console.log(`Wrote ${output} from ${url}`);

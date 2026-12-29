@@ -1,29 +1,8 @@
-import {
-  CancelOrderDocument,
-  FindOrderByIdOrMerchantIdDocument,
-  FindOrderByMerchantIdDocument,
-  ListOrdersDocument,
-  RefundOrderDocument,
-  ResendOrderWebhookDocument,
-  type ListOrdersQueryVariables,
-  type OrderDetailFragment,
-  type OrderFieldsFragment,
-  type RefundFieldsFragment,
-  type RefundOrderInput,
-} from "../generated/graphql.js";
 import { PaycadooConfigError, isPaycadooErrorCode } from "../errors.js";
-import { paginate } from "../pagination.js";
 import type { CreateOrderInput, Order } from "../restTypes.js";
 import { nullIfMissing, type RestExecutor } from "../transport/rest.js";
-import type { GraphqlExecutor, RequestOptions } from "../types.js";
-import {
-  NEVER_RETRY,
-  SAFE_TO_RETRY,
-  isUuid,
-  withRetryStance,
-  type ListAllOptions,
-  type ListOptions,
-} from "./shared.js";
+import type { RequestOptions } from "../types.js";
+import { NEVER_RETRY, withRetryStance } from "./shared.js";
 
 export interface CreateOrderResult {
   orderId: string;
@@ -40,16 +19,6 @@ export interface IdempotentOrderResult {
   order?: Order;
 }
 
-export interface ListOrdersOptions extends ListOptions {
-  where?: ListOrdersQueryVariables["where"];
-  orderBy?: ListOrdersQueryVariables["orderBy"];
-}
-
-export interface ListAllOrdersOptions extends ListAllOptions {
-  where?: ListOrdersQueryVariables["where"];
-  orderBy?: ListOrdersQueryVariables["orderBy"];
-}
-
 export interface ListInvoiceOrdersOptions extends RequestOptions {
   /**
    * Keep only orders that money has reached or is on its way to: a paid order,
@@ -58,7 +27,7 @@ export interface ListInvoiceOrdersOptions extends RequestOptions {
   onlyWithPayments?: boolean;
 }
 
-export const createOrdersResource = (execute: GraphqlExecutor, rest: RestExecutor) => {
+export const createOrdersResource = (rest: RestExecutor) => {
   const get = (id: string, options?: RequestOptions): Promise<Order | null> =>
     nullIfMissing(
       rest<Order>({ method: "GET", path: "/v2/orders/{id}", params: { id } }, options),
@@ -81,30 +50,6 @@ export const createOrdersResource = (execute: GraphqlExecutor, rest: RestExecuto
       request,
     );
     return data;
-  };
-
-  const list = async (
-    options: ListOrdersOptions = {},
-  ): Promise<OrderFieldsFragment[]> => {
-    const { where, orderBy, limit, offset, ...request } = options;
-    const { order } = await execute(
-      ListOrdersDocument,
-      { where, orderBy, limit, offset },
-      request,
-    );
-    return order;
-  };
-
-  const findByMerchantId = async (
-    merchantId: string,
-    options?: RequestOptions,
-  ): Promise<OrderDetailFragment | null> => {
-    const { order } = await execute(
-      FindOrderByMerchantIdDocument,
-      { merchantId },
-      options,
-    );
-    return order[0] ?? null;
   };
 
   const paywallUrl = async (
@@ -133,38 +78,6 @@ export const createOrdersResource = (execute: GraphqlExecutor, rest: RestExecuto
 
   return {
     get,
-    list,
-
-    /** Walks every page of the list, one request per page. */
-    listAll: (options: ListAllOrdersOptions = {}) => {
-      const { pageSize, max, ...rest } = options;
-      return paginate<OrderFieldsFragment>(
-        ({ limit, offset }) => list({ ...rest, limit, offset }),
-        { pageSize, max },
-      );
-    },
-
-    findByMerchantId,
-
-    /**
-     * One order looked up under either identifier. Merchants that started out
-     * keying orders by their own record id and later moved to `merchantId` have
-     * both conventions in their data, and this answers for both in one query.
-     */
-    findByIdOrMerchantId: async (
-      identifier: string,
-      options?: RequestOptions,
-    ): Promise<OrderDetailFragment | null> => {
-      const { order } = await execute(
-        FindOrderByIdOrMerchantIdDocument,
-        {
-          ids: isUuid(identifier) ? [identifier] : [],
-          merchantId: identifier,
-        },
-        options,
-      );
-      return order[0] ?? null;
-    },
 
     /**
      * Every order of one invoice, newest first — an invoice whose order was
@@ -178,7 +91,7 @@ export const createOrdersResource = (execute: GraphqlExecutor, rest: RestExecuto
 
     /**
      * Sets titles on orders that have none, and returns how many changed. An
-     * order that already has a title is left alone, so this may be retried.
+     * order that already has a title is left alone. Never retried on its own.
      */
     fillEmptyTitles: async (
       orders: ReadonlyArray<{ id: string; title: string }>,
@@ -188,7 +101,7 @@ export const createOrdersResource = (execute: GraphqlExecutor, rest: RestExecuto
 
       const { updated } = await rest<{ updated: number }>(
         { method: "POST", path: "/v2/orders/fill-titles", body: { orders } },
-        withRetryStance(SAFE_TO_RETRY, options),
+        withRetryStance(NEVER_RETRY, options),
       );
       return updated;
     },
@@ -245,41 +158,6 @@ export const createOrdersResource = (execute: GraphqlExecutor, rest: RestExecuto
     },
 
     paywallUrl,
-
-    /** Cancelling an already cancelled order is a no-op, so this may be retried. */
-    cancel: async (id: string, options?: RequestOptions): Promise<void> => {
-      await execute(
-        CancelOrderDocument,
-        { id },
-        withRetryStance(SAFE_TO_RETRY, options),
-      );
-    },
-
-    /** Never retried: each call moves money back to the customer. */
-    refund: async (
-      input: RefundOrderInput,
-      options?: RequestOptions,
-    ): Promise<Array<{ refundId: string; refund?: RefundFieldsFragment | null }>> => {
-      const { refundOrder } = await execute(
-        RefundOrderDocument,
-        { input },
-        withRetryStance(NEVER_RETRY, options),
-      );
-      return refundOrder;
-    },
-
-    /** Re-delivers the order webhook. Safe to repeat — the receiver must be idempotent anyway. */
-    resendWebhook: async (
-      orderId: string,
-      options?: RequestOptions,
-    ): Promise<string> => {
-      const { resendOrderWebhook } = await execute(
-        ResendOrderWebhookDocument,
-        { orderId },
-        withRetryStance(SAFE_TO_RETRY, options),
-      );
-      return resendOrderWebhook.orderId;
-    },
   };
 };
 

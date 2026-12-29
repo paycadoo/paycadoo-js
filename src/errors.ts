@@ -1,19 +1,12 @@
 import type { PaycadooErrorCode } from "./errorCodes.js";
 
-/** Shape of one entry in a GraphQL `errors[]` array. */
-export interface PaycadooGraphQLErrorEntry {
-  readonly message: string;
-  readonly path?: ReadonlyArray<string | number>;
-  readonly extensions?: {
-    readonly code?: string;
-    readonly [key: string]: unknown;
-  };
-}
-
 export interface PaycadooErrorContext {
-  /** Value of `x-request-id` sent with the request; correlates client and server logs. */
+  /**
+   * The server's id of the request when it answered with one, otherwise the
+   * `x-request-id` sent; correlates client and server logs.
+   */
   readonly requestId?: string;
-  /** Name of the GraphQL operation, when the document carried one. */
+  /** What was called, e.g. `GET /v2/orders/{id}`. */
   readonly operationName?: string;
   /** How many HTTP attempts were made before this error was raised. */
   readonly attempts?: number;
@@ -46,30 +39,6 @@ export class PaycadooError extends Error {
   }
 }
 
-/**
- * The server answered `200` and put `errors[]` in the body. This is the API
- * rejecting the operation, not a transport failure — it is never retried.
- */
-export class PaycadooGraphQLError extends PaycadooError {
-  /** `extensions.code` of the first error, kept as a typed but open union. */
-  readonly code: PaycadooErrorCode | undefined;
-  readonly errors: ReadonlyArray<PaycadooGraphQLErrorEntry>;
-
-  constructor(
-    errors: ReadonlyArray<PaycadooGraphQLErrorEntry>,
-    context: PaycadooErrorContext = {},
-  ) {
-    const first = errors[0];
-    super(first?.message ?? "GraphQL request failed", context);
-    this.errors = errors;
-    this.code = first?.extensions?.code;
-  }
-
-  override toJSON(): Record<string, unknown> {
-    return { ...super.toJSON(), code: this.code, errors: this.errors };
-  }
-}
-
 /** A non-2xx response. `status` decides whether it was worth retrying. */
 export class PaycadooHttpError extends PaycadooError {
   readonly status: number;
@@ -80,6 +49,8 @@ export class PaycadooHttpError extends PaycadooError {
   readonly code: PaycadooErrorCode | undefined;
   /** `errors` from the response body: what exactly failed validation. */
   readonly details: unknown;
+  /** The payment the error is about, when the API named one. */
+  readonly paymentId: string | undefined;
 
   constructor(
     status: number,
@@ -89,6 +60,7 @@ export class PaycadooHttpError extends PaycadooError {
       readonly code?: PaycadooErrorCode;
       readonly reason?: string;
       readonly details?: unknown;
+      readonly paymentId?: string;
     } = {},
   ) {
     const summary = `Paycadoo responded with HTTP ${status} ${statusText}`.trim();
@@ -98,14 +70,21 @@ export class PaycadooHttpError extends PaycadooError {
     this.body = body;
     this.code = context.code;
     this.details = context.details;
+    this.paymentId = context.paymentId;
   }
 
   override toJSON(): Record<string, unknown> {
-    return { ...super.toJSON(), status: this.status, code: this.code, body: this.body };
+    return {
+      ...super.toJSON(),
+      status: this.status,
+      code: this.code,
+      paymentId: this.paymentId,
+      body: this.body,
+    };
   }
 }
 
-/** `fetch` itself failed: DNS, TLS, connection reset. */
+/** No complete answer: DNS, TLS, or a connection lost before the end of the body. */
 export class PaycadooNetworkError extends PaycadooError {}
 
 /**
@@ -143,10 +122,6 @@ export class PaycadooConfigError extends PaycadooError {}
 export const isPaycadooError = (error: unknown): error is PaycadooError =>
   error instanceof PaycadooError;
 
-export const isPaycadooGraphQLError = (
-  error: unknown,
-): error is PaycadooGraphQLError => error instanceof PaycadooGraphQLError;
-
 export const isPaycadooHttpError = (error: unknown): error is PaycadooHttpError =>
   error instanceof PaycadooHttpError;
 
@@ -165,6 +140,5 @@ export const isPaycadooNetworkError = (
 export const isPaycadooErrorCode = <const TCode extends PaycadooErrorCode>(
   error: unknown,
   code: TCode,
-): error is (PaycadooGraphQLError | PaycadooHttpError) & { code: TCode } =>
-  (error instanceof PaycadooGraphQLError || error instanceof PaycadooHttpError) &&
-  error.code === code;
+): error is PaycadooHttpError & { code: TCode } =>
+  error instanceof PaycadooHttpError && error.code === code;

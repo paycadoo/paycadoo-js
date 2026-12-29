@@ -1,14 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { PaycadooConfigError, PaycadooHttpError } from "../errors.js";
 import { createPaymentsResource } from "./payments.js";
-import { createExecutorSpy } from "../testing/executorSpy.js";
 import { createRestSpy } from "../testing/restSpy.js";
 
 const ORDER_ID = "3f2b8c1e-4d5a-4f8b-9c2d-1a2b3c4d5e6f";
 const PAYMENT_ID = "aa11bb22-cc33-4d44-8e55-ff6677889900";
-
-const { rest: noRest } = createRestSpy(() => new Error("REST was not expected"));
-const { execute: noGraphql } = createExecutorSpy(() => new Error("GraphQL was not expected"));
 
 describe("payments", () => {
   describe("get", () => {
@@ -18,7 +14,7 @@ describe("payments", () => {
       );
 
       await expect(
-        createPaymentsResource(noGraphql, spy.rest).get(PAYMENT_ID),
+        createPaymentsResource(spy.rest).get(PAYMENT_ID),
       ).resolves.toBeNull();
     });
   });
@@ -28,7 +24,7 @@ describe("payments", () => {
       const spy = createRestSpy(() => ({ paymentId: PAYMENT_ID }));
 
       await expect(
-        createPaymentsResource(noGraphql, spy.rest).createManual({
+        createPaymentsResource(spy.rest).createManual({
           orderId: ORDER_ID,
           paymentMethodId: "bank_transfer",
         }),
@@ -50,7 +46,7 @@ describe("payments", () => {
       const spy = createRestSpy(() => refund);
 
       await expect(
-        createPaymentsResource(noGraphql, spy.rest).refund({ paymentId: PAYMENT_ID, amount: 100 }),
+        createPaymentsResource(spy.rest).refund({ paymentId: PAYMENT_ID, amount: 100 }),
       ).resolves.toEqual(refund);
       expect(spy.calls[0]).toMatchObject({
         method: "POST",
@@ -60,39 +56,6 @@ describe("payments", () => {
         options: { idempotent: false },
       });
       expect(spy.calls[0]?.body).not.toHaveProperty("paymentId");
-    });
-  });
-
-  describe("listByOrder", () => {
-    it("should filter by order and page with the caller's window", async () => {
-      const spy = createExecutorSpy(() => ({ payment: [] }));
-
-      await createPaymentsResource(spy.execute, noRest).listByOrder(ORDER_ID, {
-        limit: 50,
-        offset: 100,
-      });
-
-      expect(spy.callTo("ListPaymentsByOrder")[0]?.variables).toEqual({
-        orderId: ORDER_ID,
-        limit: 50,
-        offset: 100,
-      });
-    });
-  });
-
-  describe("parameters", () => {
-    it("should hand back the provider payload as unknown, not any", async () => {
-      const spy = createExecutorSpy(() => ({
-        getPaymentParameters: { parameters: { blikCodeRequired: true } },
-      }));
-
-      const parameters = await createPaymentsResource(spy.execute, noRest).parameters({
-        amount: 100,
-        currency: "PLN",
-        paymentMethodId: "blik",
-      });
-
-      expect(parameters).toEqual({ blikCodeRequired: true });
     });
   });
 
@@ -126,7 +89,7 @@ describe("payments", () => {
         rejectReason: null,
         ...answer,
       }));
-      return { spy, payments: createPaymentsResource(noGraphql, spy.rest) };
+      return { spy, payments: createPaymentsResource(spy.rest) };
     };
 
     it("should put the order in the path and split the answer from the payment", async () => {
@@ -213,16 +176,6 @@ describe("payments", () => {
         payments.create(INPUT, { idempotencyKey: idempotencyKey as string }),
       ).rejects.toThrow(PaycadooConfigError);
       expect(spy.calls).toHaveLength(0);
-    });
-  });
-
-  describe("retry stance", () => {
-    it("should allow retrying a refresh, which only re-reads the provider", async () => {
-      const spy = createExecutorSpy(() => ({ forceRefreshPayment: { paymentId: PAYMENT_ID } }));
-
-      await createPaymentsResource(spy.execute, noRest).forceRefresh(PAYMENT_ID);
-
-      expect(spy.callTo("ForceRefreshPayment")[0]?.options).toMatchObject({ idempotent: true });
     });
   });
 });

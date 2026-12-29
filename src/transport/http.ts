@@ -83,13 +83,13 @@ export const resolveUrl = (endpoint: string, path: string): URL => {
   }
 };
 
-/** One logical call, already serialized by the GraphQL or the REST executor. */
+/** One logical call, already serialized. */
 export interface HttpCall {
   method: string;
   url: string;
   body?: string;
-  /** What logs and errors call it: an operation name, or `GET /v2/orders/{id}`. */
-  name: string | undefined;
+  /** What logs and errors call it, e.g. `GET /v2/orders/{id}`. */
+  name: string;
   /** Logged on failure only when `logVariables` is on. */
   variables?: unknown;
   /** Used when the caller did not say whether repeating the call is safe. */

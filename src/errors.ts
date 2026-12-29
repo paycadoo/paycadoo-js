@@ -1,22 +1,12 @@
 import type { PaycadooErrorCode } from "./errorCodes.js";
 
-/** Shape of one entry in a GraphQL `errors[]` array. */
-export interface PaycadooGraphQLErrorEntry {
-  readonly message: string;
-  readonly path?: ReadonlyArray<string | number>;
-  readonly extensions?: {
-    readonly code?: string;
-    readonly [key: string]: unknown;
-  };
-}
-
 export interface PaycadooErrorContext {
   /**
    * The server's id of the request when it answered with one, otherwise the
    * `x-request-id` sent; correlates client and server logs.
    */
   readonly requestId?: string;
-  /** Name of the GraphQL operation, when the document carried one. */
+  /** What was called, e.g. `GET /v2/orders/{id}`. */
   readonly operationName?: string;
   /** How many HTTP attempts were made before this error was raised. */
   readonly attempts?: number;
@@ -46,30 +36,6 @@ export class PaycadooError extends Error {
       operationName: this.operationName,
       attempts: this.attempts,
     };
-  }
-}
-
-/**
- * The server answered `200` and put `errors[]` in the body. This is the API
- * rejecting the operation, not a transport failure — it is never retried.
- */
-export class PaycadooGraphQLError extends PaycadooError {
-  /** `extensions.code` of the first error, kept as a typed but open union. */
-  readonly code: PaycadooErrorCode | undefined;
-  readonly errors: ReadonlyArray<PaycadooGraphQLErrorEntry>;
-
-  constructor(
-    errors: ReadonlyArray<PaycadooGraphQLErrorEntry>,
-    context: PaycadooErrorContext = {},
-  ) {
-    const first = errors[0];
-    super(first?.message ?? "GraphQL request failed", context);
-    this.errors = errors;
-    this.code = first?.extensions?.code;
-  }
-
-  override toJSON(): Record<string, unknown> {
-    return { ...super.toJSON(), code: this.code, errors: this.errors };
   }
 }
 
@@ -156,10 +122,6 @@ export class PaycadooConfigError extends PaycadooError {}
 export const isPaycadooError = (error: unknown): error is PaycadooError =>
   error instanceof PaycadooError;
 
-export const isPaycadooGraphQLError = (
-  error: unknown,
-): error is PaycadooGraphQLError => error instanceof PaycadooGraphQLError;
-
 export const isPaycadooHttpError = (error: unknown): error is PaycadooHttpError =>
   error instanceof PaycadooHttpError;
 
@@ -178,6 +140,5 @@ export const isPaycadooNetworkError = (
 export const isPaycadooErrorCode = <const TCode extends PaycadooErrorCode>(
   error: unknown,
   code: TCode,
-): error is (PaycadooGraphQLError | PaycadooHttpError) & { code: TCode } =>
-  (error instanceof PaycadooGraphQLError || error instanceof PaycadooHttpError) &&
-  error.code === code;
+): error is PaycadooHttpError & { code: TCode } =>
+  error instanceof PaycadooHttpError && error.code === code;

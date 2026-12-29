@@ -3,7 +3,7 @@ import type {
   OrderStatusEnum,
   PaymentStatusEnum,
   SubscriptionIntervalEnum,
-} from "./generated/enums.js";
+} from "./enums.js";
 
 /** Any ISO code: the API may support a currency this release does not know yet. */
 export type Currency = CurrencyEnum | (string & {});

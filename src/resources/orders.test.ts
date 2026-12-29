@@ -4,9 +4,7 @@ import {
   PaycadooHttpError,
   PaycadooTimeoutError,
 } from "../errors.js";
-import { collect } from "../pagination.js";
 import { createOrdersResource } from "./orders.js";
-import { createExecutorSpy } from "../testing/executorSpy.js";
 import { createRestSpy, type RestCall } from "../testing/restSpy.js";
 
 const ORDER_ID = "3f2b8c1e-4d5a-4f8b-9c2d-1a2b3c4d5e6f";
@@ -29,16 +27,10 @@ const NEW_ORDER = {
   customerId: "customer-1",
 } as const;
 
-/** Orders over a REST double; GraphQL is not expected to be called. */
 const overRest = (handler?: (call: RestCall) => unknown) => {
   const spy = createRestSpy(handler);
-  const graphql = createExecutorSpy(() => new Error("GraphQL was not expected"));
-  return { spy, orders: createOrdersResource(graphql.execute, spy.rest) };
+  return { spy, orders: createOrdersResource(spy.rest) };
 };
-
-/** Orders over a GraphQL double; REST is not expected to be called. */
-const createGraphqlOrders = (execute: ReturnType<typeof createExecutorSpy>["execute"]) =>
-  createOrdersResource(execute, createRestSpy(() => new Error("REST was not expected")).rest);
 
 describe("orders", () => {
   describe("get", () => {
@@ -134,38 +126,6 @@ describe("orders", () => {
     });
   });
 
-  describe("findByIdOrMerchantId", () => {
-    it("should send the identifier in both branches of the _or when it is a uuid", async () => {
-      const spy = createExecutorSpy(() => ({ order: [anOrder()] }));
-      const orders = createGraphqlOrders(spy.execute);
-
-      await orders.findByIdOrMerchantId(ORDER_ID);
-
-      const [call] = spy.callTo("FindOrderByIdOrMerchantId");
-      expect(call?.variables).toEqual({ ids: [ORDER_ID], merchantId: ORDER_ID });
-      expect(call?.document).toContain("_or: [{id: {_in: $ids}}, {merchantId: {_eq: $merchantId}}]");
-    });
-
-    it("should send an empty id list for an identifier that is not a uuid", async () => {
-      const spy = createExecutorSpy(() => ({ order: [] }));
-      const orders = createGraphqlOrders(spy.execute);
-
-      await orders.findByIdOrMerchantId("invoice-1");
-
-      expect(spy.callTo("FindOrderByIdOrMerchantId")[0]?.variables).toEqual({
-        ids: [],
-        merchantId: "invoice-1",
-      });
-    });
-
-    it("should return null for an empty list rather than throwing", async () => {
-      const spy = createExecutorSpy(() => ({ order: [] }));
-      const orders = createGraphqlOrders(spy.execute);
-
-      await expect(orders.findByIdOrMerchantId(ORDER_ID)).resolves.toBeNull();
-    });
-  });
-
   describe("createIdempotent", () => {
     const recovering = (createError: Error, existing: unknown = [anOrder()]) =>
       overRest(({ method, path }) => {
@@ -228,67 +188,6 @@ describe("orders", () => {
         reused: false,
       });
       expect(spy.calls).toHaveLength(1);
-    });
-  });
-
-  describe("listAll", () => {
-    it("should walk every page and call the server once per page", async () => {
-      const total = 250;
-      const spy = createExecutorSpy((call) => {
-        const { limit, offset } = call.variables as { limit: number; offset: number };
-        return {
-          order: Array.from({ length: Math.max(0, Math.min(limit, total - offset)) }, (_, i) =>
-            anOrder({ merchantId: `invoice-${offset + i}` }),
-          ),
-        };
-      });
-      const orders = createGraphqlOrders(spy.execute);
-
-      const all = await collect(orders.listAll({ pageSize: 100 }));
-
-      expect(all).toHaveLength(total);
-      expect(spy.callTo("ListOrders")).toHaveLength(3);
-      expect(spy.callTo("ListOrders").map((c) => (c.variables as { offset: number }).offset)).toEqual(
-        [0, 100, 200],
-      );
-    });
-
-    it("should pass the caller's filter through to every page", async () => {
-      const spy = createExecutorSpy(() => ({ order: [] }));
-      const orders = createGraphqlOrders(spy.execute);
-
-      await collect(orders.listAll({ where: { status: { _eq: "PAID" } } as never }));
-
-      expect(spy.callTo("ListOrders")[0]?.variables).toMatchObject({
-        where: { status: { _eq: "PAID" } },
-      });
-    });
-  });
-
-  describe("retry stance", () => {
-    it("should mark the money-moving mutations as never retryable", async () => {
-      const spy = createExecutorSpy(() => ({
-        refundOrder: [],
-      }));
-      const orders = createGraphqlOrders(spy.execute);
-
-      await orders.refund({ orderId: ORDER_ID } as never);
-
-      expect(spy.callTo("RefundOrder")[0]?.options).toMatchObject({ idempotent: false });
-    });
-
-    it("should allow retrying the mutations that only write a value", async () => {
-      const spy = createExecutorSpy(() => ({
-        cancelOrder: { void: true },
-        resendOrderWebhook: { orderId: ORDER_ID },
-      }));
-      const orders = createGraphqlOrders(spy.execute);
-
-      await orders.cancel(ORDER_ID);
-      await orders.resendWebhook(ORDER_ID);
-
-      expect(spy.callTo("CancelOrder")[0]?.options).toMatchObject({ idempotent: true });
-      expect(spy.callTo("ResendOrderWebhook")[0]?.options).toMatchObject({ idempotent: true });
     });
   });
 });

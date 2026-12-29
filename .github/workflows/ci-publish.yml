@@ -10,9 +10,7 @@ on:
 
 jobs:
   build_and_test:
-    # Zmienna repozytorium kieruje testy na runner z klastra dev (payticon-pay/backend,
-    # scripts/github-runner-dev.yaml). `publish_npm` zostaje na runnerze GitHuba: npm nie
-    # przyjmuje trusted publishing z własnych runnerów.
+    # Zmienna repozytorium wskazuje własny runner; bez niej testy idą na runnerze GitHuba.
     runs-on: ${{ github.actor != 'dependabot[bot]' && vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
@@ -21,10 +19,9 @@ jobs:
           node-version: "22"
 
       # `cache: npm` on setup-node only caches the tarballs; `npm ci` then still
-      # spends minutes linking 396 packages, almost all of them the codegen
-      # toolchain. Caching the installed tree instead takes the step from ~6
-      # minutes to seconds. The key carries the runner, the Node major and the
-      # lockfile, so a stale tree can never be reused.
+      # spends time linking packages, so the installed tree is cached instead.
+      # The key carries the runner, the Node major and the lockfile, so a stale
+      # tree can never be reused.
       - uses: actions/cache@v4
         id: modules
         with:
@@ -33,53 +30,26 @@ jobs:
       - if: steps.modules.outputs.cache-hit != 'true'
         run: npm ci
 
-      # Committed generated code that quietly describes an older schema is
-      # worse than none, because the types still look authoritative.
-      - name: Check generated code is up to date
-        run: |
-          npm run codegen
-          git diff --exit-code -- src/generated \
-            || { echo "::error::src/generated is stale — run 'npm run codegen' and commit"; exit 1; }
-
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
       - run: npx --yes publint
 
       # Three and a half minutes on a runner, so it guards the thing that
-      # matters — a release — rather than every push. The publish job needs
-      # this one, so a broken exports map still cannot reach npm.
+      # matters, a release, rather than every push.
       #
-      # `./schema` is a .graphql file resolved by codegen tooling, not imported,
-      # so attw cannot resolve it as a module. `cjs-resolves-to-esm` is the
-      # require(esm) path, which every Node this package supports handles.
+      # `./schema` is a YAML document read by tooling, not imported, so attw
+      # cannot resolve it as a module. `cjs-resolves-to-esm` is the require(esm)
+      # path, which every Node this package supports handles.
       - if: startsWith(github.ref, 'refs/tags/v')
         run: npx --yes @arethetypeswrong/cli --pack --exclude-entrypoints schema --ignore-rules cjs-resolves-to-esm
 
-  publish_npm:
+  # The package itself is published by hand, with `npm publish`, before the tag
+  # is pushed; see "Releasing" in the README.
+  github_release:
     needs: build_and_test
     if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write # this IS the credential — trusted publishing over OIDC
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24" # bundles npm >= 11.5.1, which OIDC publishing needs
-          registry-url: https://registry.npmjs.org/
-      - run: npm --version
-      # Deliberately uncached, per npm's own guidance for release builds.
-      - run: npm ci
-      - run: npm run build
-      # No --provenance: trusted publishing attaches it on its own.
-      - run: npm publish --access public
-
-  github_release:
-    needs: [build_and_test, publish_npm]
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.actor != 'dependabot[bot]' && vars.CI_RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: write
     steps:

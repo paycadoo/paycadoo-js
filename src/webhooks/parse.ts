@@ -39,7 +39,7 @@ const toJson = (
  *
  * Returns a result rather than throwing, unlike the rest of this package: a
  * broken webhook is an expected outcome, and the receiver has to answer `200`
- * either way. A `5xx` makes hookticon redeliver a permanently broken payload
+ * either way. A `5xx` makes Paycadoo redeliver a permanently broken payload
  * for days.
  *
  * The signature covers **field values**, not the raw bytes, so an already-parsed
@@ -92,13 +92,11 @@ export type WebhookVerifier = ReturnType<typeof createWebhookVerifier>;
 /**
  * The only stable identity a delivery has.
  *
- * One state transition is delivered **at least twice** — three Hasura triggers
- * (`payment`, `order`, `refund`) all call the same `sendOrderWebhook(orderId)`,
- * which re-reads the order and signs the same five fields. The two deliveries
- * are byte-for-byte identical: no nonce, no timestamp, no delivery id. So the
- * SDK cannot deduplicate for you; it can only hand you the key to deduplicate
- * on. Claim it with one atomic write of your own before doing anything with
- * side effects.
+ * One state transition may be delivered **more than once**, and nothing in the
+ * body tells a repeat apart: no nonce, no timestamp, no delivery id. So the SDK
+ * cannot deduplicate for you; it can only hand you the key to deduplicate on.
+ * Claim it with one atomic write of your own before doing anything with side
+ * effects.
  */
 export const eventKey = (event: {
   order: { id: string; status: string };
@@ -120,7 +118,7 @@ const asString = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
 
 /**
- * Parses hookticon's give-up notification, POSTed to `${webhookUrl}/fail`.
+ * Parses Paycadoo's give-up notification, POSTed to `${webhookUrl}/fail`.
  *
  * **It is not signed** — treat it as an observation, never as an instruction.
  * `webhook.body` is the hex of the original delivery, so the order it referred

@@ -55,7 +55,6 @@ const STARTED = {
 
 const writes: Array<[string, Call]> = [
   ["orders.create", (c, o) => c.orders.create({ merchantId: "m" } as never, o)],
-  ["orders.refund", (c, o) => c.orders.refund({ orderId: ORDER_ID } as never, o)],
   ["orders.fillEmptyTitles", (c, o) =>
     c.orders.fillEmptyTitles([{ id: ORDER_ID, title: "Invoice 1" }], o)],
   ["payments.create", (c, o) => c.payments.create(PAYMENT, o)],
@@ -71,8 +70,6 @@ const writes: Array<[string, Call]> = [
     c.subscriptions.items.end({ externalId: "device-1" }, undefined, o)],
   ["vouchers.generateOne", (c, o) =>
     c.vouchers.generateOne({ groupId: "g1", startBalance: 100 }, o)],
-  ["vouchers.generateMany", (c, o) =>
-    c.vouchers.generateMany({ groupId: "g1", count: 10, startBalance: 100 }, o)],
 ];
 
 describe("retry contract over the real transport", () => {

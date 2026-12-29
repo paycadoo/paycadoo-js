@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { PaycadooConfigError, PaycadooHttpError } from "../errors.js";
-import { createExecutorSpy } from "../testing/executorSpy.js";
 import { createRestSpy, type RestCall } from "../testing/restSpy.js";
 import { createSubscriptionsResource } from "./subscriptions.js";
 
@@ -18,8 +17,7 @@ const anItem = (overrides: Record<string, unknown> = {}) => ({
 
 const overRest = (handler?: (call: RestCall) => unknown) => {
   const spy = createRestSpy(handler);
-  const graphql = createExecutorSpy(() => new Error("GraphQL was not expected"));
-  return { spy, subscriptions: createSubscriptionsResource(graphql.execute, spy.rest) };
+  return { spy, subscriptions: createSubscriptionsResource(spy.rest) };
 };
 
 const missing = (code: string) => () =>

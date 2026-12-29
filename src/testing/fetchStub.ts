@@ -1,12 +1,12 @@
 /**
  * A `fetch` double that answers from a scripted queue and records what it was
  * asked for. Tests assert on the number of calls as much as on the result —
- * "exactly one HTTP attempt" is the retry contract for money-moving mutations.
+ * "exactly one HTTP attempt" is the retry contract for money-moving writes.
  */
 export interface FetchCall {
   url: string;
   init: RequestInit;
-  body: { query: string; variables?: unknown; operationName?: string };
+  body: unknown;
   headers: Record<string, string>;
   at: number;
 }
@@ -27,9 +27,6 @@ export const jsonResponse = (body: unknown, init: ResponseInit = {}): Response =
     headers: { "content-type": "application/json" },
     ...init,
   });
-
-export const graphqlError = (code: string, message = code): Response =>
-  jsonResponse({ errors: [{ message, extensions: { code } }] });
 
 /** A request that never answers, and rejects the way `fetch` does when aborted. */
 export const hangs: ScriptedResponse = (init) =>
